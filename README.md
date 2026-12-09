@@ -19,7 +19,7 @@
 > [!NOTE]
 > This is **not** a separate project. It builds directly on owendswang's PS5 Web File Manager, and all of the
 > original design, payload and features are theirs. The changes here are offered back to the original project.
-> Enhancements contributed by **[Ahmed Alghazali](https://github.com/ahmed-idriss-alghazali)**.
+> Enhancements contributed by **[Ahmed Alghazali](https://github.com/ahmed-alghazali)**.
 
 ## Screenshots of the new interface
 
@@ -264,7 +264,7 @@ It prints PASS, FAIL or WARN for each check; WARN means a timing check was incon
 ## Credits
 
 - **[owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager):** the original PS5 Web File Manager this edition is built on. License: GPLv3+.
-- **[Ahmed Alghazali](https://github.com/ahmed-idriss-alghazali):** v1.17 enhancements (new interface, icons and the features listed under "What's new").
+- **[Ahmed Alghazali](https://github.com/ahmed-alghazali):** v1.17 enhancements (new interface, icons and the features listed under "What's new").
 
 The original project was built with reference to these projects:
 

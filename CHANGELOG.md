@@ -3,7 +3,7 @@
 ## v1.17 (Enhanced Edition)
 
 Based on [PS5 Web File Manager](https://github.com/owendswang/ps5-web-file-manager) v1.15b by owendswang.
-Enhancements contributed by [Ahmed Alghazali](https://github.com/ahmed-idriss-alghazali).
+Enhancements contributed by [Ahmed Alghazali](https://github.com/ahmed-alghazali).
 
 ### Interface
 
