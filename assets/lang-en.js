@@ -1,3 +1,9 @@
+/*
+ * PS5 Web File Manager by owendswang - https://github.com/owendswang/ps5-web-file-manager
+ * Modified in 2026 by Ahmed Alghazali for v1.17 (Enhanced Edition); see CHANGELOG.md.
+ * License: GPLv3 or later (see LICENSE).
+ */
+
 window.WFM_LANG = {
   ntfsPermissions: "NTFS Windows permissions are not edited as Unix file modes",
   err_ntfs_format_unsupported: "This USB partition is not a supported NTFS filesystem.",

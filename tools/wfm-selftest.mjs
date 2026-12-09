@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+/*
+ * Part of PS5 Web File Manager v1.17 (Enhanced Edition), based on
+ * PS5 Web File Manager by owendswang - https://github.com/owendswang/ps5-web-file-manager
+ * Added in 2026 by Ahmed Alghazali. License: GPLv3 or later (see LICENSE).
+ */
 /* PS5 Web File Manager self-test.
 
    Runs every web API the payload offers against a live PS5 (or the Linux

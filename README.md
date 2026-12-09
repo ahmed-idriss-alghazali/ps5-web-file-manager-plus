@@ -12,7 +12,8 @@
 <p align="center">
   <b>Version 1.17</b> · based on v1.15b · GPLv3+ ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="../../releases/latest">Download</a>
+  <a href="../../releases/latest">Download</a> ·
+  <a href="#disclaimer">Disclaimer</a>
 </p>
 
 > [!NOTE]
@@ -253,6 +254,12 @@ It prints PASS, FAIL or WARN for each check; WARN means a timing check was incon
 - The optional fullscreen button patches browser layout in RAM; it does not replace system files.
 - If you are using P2JB and this payload causes a kernel panic, avoid using it with that setup. Stability matters more than convenience when each retry takes a long time.
 - The preparing stage may calculate folder size and check available space. It can be slow when a folder contains many files, but it helps prevent starting a copy, move, upload, or download operation that cannot be completed safely.
+
+## Disclaimer
+
+- This is an unofficial, fan-made homebrew tool. It is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment. "PlayStation" and "PS5" are trademarks of Sony Interactive Entertainment Inc. and are used here only to describe what the tool works with.
+- This project does not include, host or link to games, game dumps, PKG files, firmware, encryption keys or exploits. Use it only with software and data you own or have the right to use, and follow the laws of your country.
+- The software is provided "as is", without warranty of any kind, as stated in the GPL. You use it at your own risk; the authors are not responsible for data loss or damage to your console.
 
 ## Credits
 

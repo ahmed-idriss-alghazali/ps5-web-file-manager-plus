@@ -1,3 +1,6 @@
+# PS5 Web File Manager by owendswang - https://github.com/owendswang/ps5-web-file-manager
+# Modified in 2026 by Ahmed Alghazali for v1.17 (Enhanced Edition); see CHANGELOG.md.
+# License: GPLv3 or later (see LICENSE).
 ifneq ($(filter-out linux linux-deps clean,$(MAKECMDGOALS)),)
   ifdef PS5_PAYLOAD_SDK
     include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk

@@ -1,3 +1,9 @@
+/*
+ * PS5 Web File Manager by owendswang - https://github.com/owendswang/ps5-web-file-manager
+ * Modified in 2026 by Ahmed Alghazali for v1.17 (Enhanced Edition); see CHANGELOG.md.
+ * License: GPLv3 or later (see LICENSE).
+ */
+
 /* PS5 Web File Manager — v1.17 interface.
    Sizes are in rem: 16px in desktop browsers, 20px in the PS5 browser
    (html.ps5-browser) for TV viewing distance, 15px on phones.
