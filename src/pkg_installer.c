@@ -72,7 +72,7 @@ int pkg_installer_source_open(const char *name, struct stat *info) {
   return fd;
 }
 
-#ifndef __linux__
+#if !WFM_HOST
 
 typedef struct pkg_metadata {
   const char *uri;

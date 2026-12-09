@@ -17,7 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef __linux__
+#if !WFM_HOST
 #include <ps5/kernel.h>
 #endif
 
@@ -40,7 +40,7 @@
 
 #define TRANSFER_ALERT_THRESHOLD (10 * 60)
 
-#ifndef __linux__
+#if !WFM_HOST
 typedef struct shell_ui_uri_param {
   uint32_t size;
   uint32_t user_id;
@@ -120,7 +120,7 @@ typedef struct task_completion {
 static int ensure_copy_dir(const char *path);
 
 static task_completion_t g_last_completion;
-#ifndef __linux__
+#if !WFM_HOST
 static pthread_cond_t g_pkg_tasks_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t g_pkg_worker_thread;
 static int g_pkg_worker_started;
@@ -1846,7 +1846,7 @@ static void *
 stop_websrv_later(void *arg) {
   (void)arg;
   usleep(250000);
-#ifndef __linux__
+#if !WFM_HOST
   (void)navigate_to_home();
   /* Keep this process alive while ShellUI handles the asynchronous URI. */
   usleep(1000000);
@@ -1860,7 +1860,7 @@ api_exit(struct MHD_Connection *conn) {
   pthread_t thread;
   int error;
 
-#ifndef __linux__
+#if !WFM_HOST
   pthread_mutex_lock(&g_browser_layout_lock);
   if(g_browser_layout_busy) {
     pthread_mutex_unlock(&g_browser_layout_lock);
@@ -1869,7 +1869,7 @@ api_exit(struct MHD_Connection *conn) {
   }
 #endif
   error = pthread_create(&thread, NULL, stop_websrv_later, NULL);
-#ifndef __linux__
+#if !WFM_HOST
   if(!error) g_browser_layout_busy = 1;
   pthread_mutex_unlock(&g_browser_layout_lock);
 #endif
@@ -1881,7 +1881,7 @@ api_exit(struct MHD_Connection *conn) {
   return send_json_ok(conn);
 }
 
-#ifndef __linux__
+#if !WFM_HOST
 typedef struct browser_layout_request {
   int restore;
   int zh;
@@ -1943,7 +1943,7 @@ api_browser_layout(struct MHD_Connection *conn, const char *method,
   if(strcmp(method, MHD_HTTP_METHOD_POST)) {
     return send_json_error(conn, MHD_HTTP_METHOD_NOT_ALLOWED, "invalid method");
   }
-#ifdef __linux__
+#if WFM_HOST
   (void)body;
   (void)body_size;
   return send_json_error_detail(conn, MHD_HTTP_NOT_IMPLEMENTED,
@@ -2404,7 +2404,7 @@ api_chmod(struct MHD_Connection *conn, const char *body, size_t body_size) {
   return ret;
 }
 
-#ifndef __linux__
+#if !WFM_HOST
 static file_task_t *
 next_pkg_task_locked(void) {
   file_task_t *task;
@@ -2462,7 +2462,7 @@ active_pkg_task_locked(const char *path) {
 
 static int
 enqueue_pkg_tasks(char **paths, size_t count, unsigned long *ids) {
-#ifdef __linux__
+#if WFM_HOST
   (void)paths; (void)count; (void)ids;
   return PKG_INSTALL_UNSUPPORTED;
 #else

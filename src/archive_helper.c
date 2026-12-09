@@ -26,7 +26,7 @@
 #define WFM_HELPER_ELF "/data/wfm/wfm-7zip-helper.elf"
 #define WFM_ELFLDR_PORT 9021
 #define WFM_MAX_ELF_SIZE (128LL * 1024LL * 1024LL)
-#ifdef __linux__
+#if WFM_HOST
 #define WFM_HELPER_SOCKET "/tmp/wfm-7zip-helper.sock"
 #else
 #define WFM_HELPER_SOCKET "/system_tmp/wfm-7zip-helper.sock"
@@ -232,7 +232,7 @@ ping_helper(int fd) {
 
 int
 archive_helper_send_elf(const char *path) {
-#ifdef __linux__
+#if WFM_HOST
   (void)path;
   errno = ENOTSUP;
   return -1;
@@ -315,7 +315,7 @@ done:
 
 int
 archive_helper_autostart(void) {
-#ifdef __linux__
+#if WFM_HOST
   return 0;
 #else
   /* Never replace a connected daemon, even if it is temporarily slow. */

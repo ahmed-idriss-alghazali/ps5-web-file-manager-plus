@@ -76,7 +76,9 @@ CFLAGS += -I.build-ntfs/source/include
 LDFLAGS := -Wl,--gc-sections
 LDADD  := `$(PKG_CONFIG) libmicrohttpd --libs`
 LDADD  += -lSceIpmi -lSceAppInstUtil -lSceUserService -lSceSystemService
-LINUX_CFLAGS := -O2 -flto=auto -Wall -Werror -Isrc -DVERSION_TAG=\"$(VERSION_TAG)\" -DTITLE_ID=\"$(TITLE_ID)\"
+# PC test builds (Linux, FreeBSD): WFM_HOST leaves out PS5-only services.
+HOST_LTO ?= -flto=auto
+LINUX_CFLAGS := -O2 $(HOST_LTO) -Wall -Werror -Isrc -DWFM_HOST=1 -DVERSION_TAG=\"$(VERSION_TAG)\" -DTITLE_ID=\"$(TITLE_ID)\"
 LINUX_CFLAGS += `$(HOST_PKG_CONFIG) libmicrohttpd --cflags`
 LINUX_CFLAGS += -DWFM_DEBUG=1
 LINUX_CFLAGS += -Ivendor/libsmb2/include

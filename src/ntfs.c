@@ -437,7 +437,7 @@ static void scan_locked(int force) {
   if(!force && scanned && now-scanned<2)return;
   scanned=now;
   if(!cleanup_registered) { atexit(usbntfs_shutdown); cleanup_registered=1; }
-#ifdef __linux__
+#if WFM_HOST
   /* Explicit disk images only on hosts; never scan the developer's real disks. */
   const char *input=getenv("WFM_NTFS_IMAGES");
   char *copy=input?strdup(input):NULL,*save=NULL;

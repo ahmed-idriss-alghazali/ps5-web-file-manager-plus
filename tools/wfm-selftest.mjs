@@ -528,6 +528,8 @@ async function main() {
     assert(refused, "upload with ../ was accepted");
   });
   await check("game folder cover is reported (list icons=1)", async () => {
+    // The server skips this lookup on NTFS and network storage (too slow).
+    if (/^\/mnt\/ntfs\d+p\d+(\/|$)/.test(BASE)) throw new Skip("covers are not looked up on NTFS storage");
     const entries = await list(ROOT, { icons: "1" });
     const game = entries.find(entry => entry.name === "game");
     assert(game && game.icon === true, "icon flag missing on game/");

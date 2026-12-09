@@ -50,7 +50,7 @@ jobs:
           if-no-files-found: error
 
   linux-selftest:
-    name: Linux build + self-test (real backend code)
+    name: Linux build + self-test (real backend code, incl. NTFS)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -61,25 +61,44 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake autoconf automake libtool pkg-config \
-            python3 libmicrohttpd-dev
+            python3 libmicrohttpd-dev ntfs-3g
 
-      - name: Build the Linux version
+      - name: Build the PC version
         run: make linux
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Self-test on a temporary folder
+      - name: Self-test on a Linux folder
         run: |
           ./web-file-mgr-linux > server.log 2>&1 &
+          SERVER=$!
           for i in $(seq 1 50); do curl -sf http://127.0.0.1:8888/api/space >/dev/null && break; sleep 0.2; done
           mkdir -p /tmp/wfm-base
           node tools/wfm-selftest.mjs 127.0.0.1:8888 --base /tmp/wfm-base --big-mb 512 | tee selftest.txt
+          kill "$SERVER" || true
 
-      - name: Server log
+      # The payload's own NTFS driver (libntfs-3g, as for PS5 USB drives),
+      # pointed at a disk image instead of /dev/da*.
+      - name: Self-test on an NTFS disk image
+        run: |
+          truncate -s 2G /tmp/ntfs.img
+          mkntfs -F -Q -L WFMTEST /tmp/ntfs.img
+          WFM_NTFS_IMAGES=/tmp/ntfs.img ./web-file-mgr-linux > server-ntfs.log 2>&1 &
+          SERVER=$!
+          for i in $(seq 1 50); do curl -sf http://127.0.0.1:8888/api/space >/dev/null && break; sleep 0.2; done
+          BASE=$(curl -s 'http://127.0.0.1:8888/api/space?rescan=1' | grep -o '/mnt/ntfs[0-9]*p[0-9]*' | head -n 1)
+          echo "NTFS volume: $BASE"
+          test -n "$BASE"
+          node tools/wfm-selftest.mjs 127.0.0.1:8888 --base "$BASE" --big-mb 256 | tee selftest-ntfs.txt
+          kill "$SERVER" || true
+
+      - name: Server logs
         if: always()
-        run: tail -n 200 server.log || true
+        run: |
+          tail -n 100 server.log || true
+          tail -n 100 server-ntfs.log || true
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -87,4 +106,45 @@ jobs:
           name: linux-selftest
           path: |
             selftest.txt
+            selftest-ntfs.txt
             server.log
+            server-ntfs.log
+
+  # The PS5's system is derived from FreeBSD: this runs the BSD code paths
+  # (statfs file-system types, disk ioctls, socket layout, threads) that the
+  # payload uses on the console, which the Linux job does not reach.
+  freebsd-selftest:
+    name: FreeBSD build + self-test (the PS5's OS family)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build and self-test in a FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          copyback: true
+          prepare: |
+            pkg install -y gmake cmake autoconf automake libtool pkgconf git python3 libmicrohttpd node20 curl gettext-tools
+          run: |
+            set -e
+            freebsd-version
+            gmake linux HOST_CC=cc HOST_LTO=-flto=thin
+            ./web-file-mgr-linux > server-freebsd.log 2>&1 &
+            for i in $(seq 1 50); do curl -sf http://127.0.0.1:8888/api/space >/dev/null && break; sleep 0.2; done
+            mkdir -p /tmp/wfm-base
+            status=0
+            node tools/wfm-selftest.mjs 127.0.0.1:8888 --base /tmp/wfm-base --big-mb 256 > selftest-freebsd.txt 2>&1 || status=$?
+            cat selftest-freebsd.txt
+            tail -n 60 server-freebsd.log || true
+            exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: freebsd-selftest
+          path: |
+            selftest-freebsd.txt
+            server-freebsd.log
