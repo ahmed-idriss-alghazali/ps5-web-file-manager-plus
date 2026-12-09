@@ -43,7 +43,7 @@
 
 ### New features
 
-| | |
+| Feature | What it does |
 | --- | --- |
 | 🔎 **Search** | Find files by name in the current folder and all subfolders, with `*` and `?` wildcards. |
 | 🖼️ **Grid view** | Thumbnails for images and PKG files, and cover art for game dump folders. |
