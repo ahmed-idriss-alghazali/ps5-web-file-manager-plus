@@ -1,24 +1,96 @@
-# PS5 Web File Manager
+<p align="center">
+  <img src="assets/icon0.png" width="128" alt="PS5 Web File Manager icon">
+</p>
 
-A file manager for PS5 with a web UI. It is primarily intended for quickly and
-safely copying game dump folders from USB storage to internal storage.
+<h1 align="center">PS5 Web File Manager · Enhanced Edition</h1>
 
-## Brief
+<p align="center">
+  An enhanced version of <a href="https://github.com/owendswang/ps5-web-file-manager"><b>PS5 Web File Manager</b></a> by <a href="https://github.com/owendswang">owendswang</a>,<br>
+  with a redesigned interface and a set of new tools for managing files on the PS5.
+</p>
+
+<p align="center">
+  <b>Version 1.17</b> · based on v1.15b · GPLv3+ ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="../../releases/latest">Download</a>
+</p>
+
+> [!NOTE]
+> This is **not** a separate project. It builds directly on owendswang's PS5 Web File Manager, and all of the
+> original design, payload and features are theirs. The changes here are offered back to the original project.
+> Enhancements contributed by **[Ahmed Alghazali](https://github.com/ahmed-idriss-alghazali)**.
+
+## Screenshots of the new interface
+
+<p>
+  <a href="docs/screenshots/v1.17-list.jpg"><img src="docs/screenshots/v1.17-list.jpg" width="49%" alt="List view with selection actions and folder sizes"></a>
+  <a href="docs/screenshots/v1.17-grid.jpg"><img src="docs/screenshots/v1.17-grid.jpg" width="49%" alt="Grid view with game cover art"></a>
+  <a href="docs/screenshots/v1.17-transfers.jpg"><img src="docs/screenshots/v1.17-transfers.jpg" width="49%" alt="Background transfers panel with parallel copies"></a>
+  <a href="docs/screenshots/v1.17-twopane.jpg"><img src="docs/screenshots/v1.17-twopane.jpg" width="49%" alt="Two-pane mode: internal storage and USB side by side"></a>
+</p>
+
+<sub>List view with folder sizes · Grid view with game covers · Transfers running in the background · Two-pane mode</sub>
+
+## What's new in this edition
+
+### A new, simpler interface
+
+- **Modern design**: a dark, clean layout with a new SVG icon set, colour-coded file types, and smooth transitions when opening folders, menus and dialogs. Motion is reduced when the system asks for it.
+- **Simpler toolbar**: one **New** menu (folder, text file, upload), an inline search box, and a clickable breadcrumb path. Copy, Move, Rename, Download, Tools and Delete appear only while something is selected.
+- **Work while files transfer**: progress lives in a small panel in the corner instead of a full-screen overlay, and it can be minimized to a slim bar.
+- **Built for every screen**: larger controls in the PS5 TV browser, a compact layout on phones, and full right-to-left support.
+- **New home-screen icon**, applied automatically to launchers that still use the old default icon.
+
+### New features
+
+| | |
+| --- | --- |
+| 🔎 **Search** | Find files by name in the current folder and all subfolders, with `*` and `?` wildcards. |
+| 🖼️ **Grid view** | Thumbnails for images and PKG files, and cover art for game dump folders. |
+| 📏 **Folder sizes** | Shown right in the Size column, and sortable. |
+| ⚡ **Parallel transfers** | Up to 3 tasks at once; tasks that touch the same files wait instead of failing. |
+| 📋 **Task queue** | Line up copies, moves, deletes and more, reorder them, and run them one by one. |
+| 🔐 **Checksums** | MD5 or SHA-256 for files or whole folders, with compare and `.md5`/`.sha256` export. |
+| 🗜️ **Compress** | Pack a selection to `.zip` or `.tar` on the PS5 (ZIP64 and PAX for big files). |
+| 🎬 **Media preview** | Play video and audio files in the browser, with seeking. |
+| 🪟 **Two-pane mode** | Browse two folders side by side and copy or move between them. |
+| 📱 **Shared clipboard** | Type a link or path on your phone and use it on the PS5. |
+| 🔔 **Finish notifications** | PS5 notifications, browser toasts and a chime when long tasks end. |
+| ⌨️ **Keyboard shortcuts** | Arrows, Enter, Ctrl+A/C/X/V, Delete, F2, `/` to search, `?` for the full list. |
+| 🌐 **Arabic language** | Arabic UI with right-to-left layout, plus a language picker. |
+| ✅ **Self-test tool** | `tools/wfm-selftest.mjs` checks every web API against a running payload. |
+
+<details>
+<summary><b>Full details of every new feature</b></summary>
+
+- **Redesigned interface**: a clickable breadcrumb path, one **New** menu (folder, text file, upload files or folder), an inline search box, and selection actions (Copy, Move, Rename, Download, Tools, Delete) that appear only while items are selected, next to an "N selected" chip. Icons are a new SVG set: colour-coded file types and matching line icons. Folders slide in when opened, dialogs and menus animate, and progress bars glide between updates. The layout scales up for the PS5 TV browser and condenses on phones. Motion is reduced when the system asks for it.
+
+- **Search** the current folder and all subfolders by name (`*` and `?` wildcards). Results show their folder and work with copy, move, delete, download and the tools below. Searches stop after 500 results or 25 seconds.
+- **Grid view** (View menu) with thumbnails for images, PKG icons, and cover art for game dump folders read from `sce_sys/icon0.png`.
+- **Keyboard shortcuts** in desktop and phone browsers: arrows, Enter, Space, Ctrl+A, Ctrl+C/X/V, Delete, F2, Backspace, `/` or Ctrl+F to search, `G` for grid view, `Q` for the queue, `?` for the full list. Arrow, Enter, Space and Backspace keys are left to the controller in the PS5 browser.
+- **Folder sizes in the Size column**: folders on local and USB storage are measured automatically after each listing, one at a time. Each quick count stops after 3 seconds and then shows a lower bound such as `≥ 41.2 GB`; click ↻ to count everything. On `/` and remote shares, click **Calculate** in the Size column. Sorting by size includes folders.
+- **Folder size** (Tools menu): exact total size, file count and folder count of the selection.
+- **File-type icons** for folders, text, code, PDF, spreadsheets, documents, images, video, audio, archives, disk images, fonts, PKG and ELF files.
+- **Checksums** (Tools menu): MD5 or SHA-256 of selected files or whole folders as a background task with progress. The result window can compare against a pasted hash and save an `md5sum`/`sha256sum`-compatible `.md5`/`.sha256` file next to the selection.
+- **Compress** (Tools menu) the selection to `.zip` or `.tar` on the PS5. Entries are stored without compression so large game data packs at disk speed. ZIP64 and PAX headers are used automatically for files over 4 GiB/8 GiB and long names.
+- **Background transfers**: progress appears in a panel in the corner instead of covering the page. Click its header to shrink it to a slim progress bar. Keep browsing and working while tasks run; up to 3 run at once, and the folder on screen refreshes when they finish.
+- **Task queue**: turn on queue mode in the Queue window, then copy, move, delete, extract, change permissions, checksum or compress as usual. Each task is added to the queue instead of starting. Reorder or remove entries and start the queue. Queued copies and moves check their targets again when they start. "Stop queue after this task" appears under the running task.
+- **Finish notifications**: the PS5 shows a system notification when a task started from another device ends, when any task runs longer than a minute, when an upload ends, and when the queue finishes. Browsers show a toast, play a short chime and flash the tab title. Desktop notifications are used when the page is served over HTTPS or localhost.
+- **Shared clipboard** (top bar): a text box shared by every browser connected to the PS5. Type a URL, password or path on your phone and use it on the PS5, or open it as a folder. It is kept in memory only (64 KiB maximum) and a dot marks new text.
+- **Video and audio preview** for `.mp4`, `.m4v`, `.webm`, `.mkv`, `.mov`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav` and `.flac`, with seeking. Format support depends on the browser.
+- **Two-pane mode** (View menu, screens wider than 800px): a second folder list beside the main one with "Copy selected here", "Move selected here" and "Swap panes", for example USB on one side and internal storage on the other.
+- **New home-screen icon**: a modern gold folder with transfer arrows. A launcher that still shows the previous default icon is updated on the next start; an icon you replaced yourself is kept.
+- **Arabic UI** with right-to-left layout, and a language picker in the status bar (Auto, English, 中文, العربية).
+
+</details>
+
+## About
 
 PS5 web file manager payload. It runs an HTTP UI starting at port `8888`, registers a home screen launcher in the Media category on startup, and provides file operations from the PS5 browser or another browser on the same network. If `8888` is already in use, the payload tries the next port until one is available; the startup notification and home screen launcher use the actual listen port.
 
-## Screenshots
+## Original features
 
-<p>
-  <a href="docs/screenshots/20260617_231827.376.jpg" target="_blank"><img src="docs/screenshots/20260617_231827.376.jpg" width="31%" alt="PS5 Web File Manager screenshot 1"></a>
-  <a href="docs/screenshots/20260617_232348.855.jpg" target="_blank"><img src="docs/screenshots/20260617_232348.855.jpg" width="31%" alt="PS5 Web File Manager screenshot 2"></a>
-  <a href="docs/screenshots/20261110_211425.621.jpg" target="_blank"><img src="docs/screenshots/20261110_211425.621.jpg" width="31%" alt="PS5 Web File Manager screenshot 3"></a>
-  <a href="docs/screenshots/20261110_211721.406.jpg" target="_blank"><img src="docs/screenshots/20261110_211721.406.jpg" width="31%" alt="PS5 Web File Manager screenshot 4"></a>
-  <a href="docs/screenshots/20260619_131535.239.jpg" target="_blank"><img src="docs/screenshots/20260619_131535.239.jpg" width="31%" alt="PS5 Web File Manager screenshot 5"></a>
-  <a href="docs/screenshots/20261110_211551.538.jpg" target="_blank"><img src="docs/screenshots/20261110_211551.538.jpg" width="31%" alt="PS5 Web File Manager screenshot 6"></a>
-</p>
-
-## Features
+These come from the original [PS5 Web File Manager](https://github.com/owendswang/ps5-web-file-manager) and are all kept in this edition.
 
 - List files and folders.
 - Sort the list by name, type, size, modified time, or permissions. The selected sort mode is saved in browser local storage.
@@ -46,26 +118,19 @@ PS5 web file manager payload. It runs an HTTP UI starting at port `8888`, regist
 - Launch payload files ending with `.elf` by sending them to the ELF loader at `localhost:9021` after confirmation.
 - Toggle the PS5 browser between fullscreen and its ordinary layout from the top-right button. The browser reopens the current folder.
 
-### New in v1.17
+<details>
+<summary>Screenshots of the original v1.15b interface</summary>
 
-- **Redesigned interface**: a clickable breadcrumb path, one **New** menu (folder, text file, upload files or folder), an inline search box, and selection actions (Copy, Move, Rename, Download, Tools, Delete) that appear only while items are selected, next to an "N selected" chip. Icons are a new SVG set: colour-coded file types and matching line icons. Folders slide in when opened, dialogs and menus animate, and progress bars glide between updates. The layout scales up for the PS5 TV browser and condenses on phones. Motion is reduced when the system asks for it.
+<p>
+  <a href="docs/screenshots/20260617_231827.376.jpg" target="_blank"><img src="docs/screenshots/20260617_231827.376.jpg" width="31%" alt="PS5 Web File Manager screenshot 1"></a>
+  <a href="docs/screenshots/20260617_232348.855.jpg" target="_blank"><img src="docs/screenshots/20260617_232348.855.jpg" width="31%" alt="PS5 Web File Manager screenshot 2"></a>
+  <a href="docs/screenshots/20261110_211425.621.jpg" target="_blank"><img src="docs/screenshots/20261110_211425.621.jpg" width="31%" alt="PS5 Web File Manager screenshot 3"></a>
+  <a href="docs/screenshots/20261110_211721.406.jpg" target="_blank"><img src="docs/screenshots/20261110_211721.406.jpg" width="31%" alt="PS5 Web File Manager screenshot 4"></a>
+  <a href="docs/screenshots/20260619_131535.239.jpg" target="_blank"><img src="docs/screenshots/20260619_131535.239.jpg" width="31%" alt="PS5 Web File Manager screenshot 5"></a>
+  <a href="docs/screenshots/20261110_211551.538.jpg" target="_blank"><img src="docs/screenshots/20261110_211551.538.jpg" width="31%" alt="PS5 Web File Manager screenshot 6"></a>
+</p>
 
-- **Search** the current folder and all subfolders by name (`*` and `?` wildcards). Results show their folder and work with copy, move, delete, download and the tools below. Searches stop after 500 results or 25 seconds.
-- **Grid view** (View menu) with thumbnails for images, PKG icons, and cover art for game dump folders read from `sce_sys/icon0.png`.
-- **Keyboard shortcuts** in desktop and phone browsers: arrows, Enter, Space, Ctrl+A, Ctrl+C/X/V, Delete, F2, Backspace, `/` or Ctrl+F to search, `G` for grid view, `Q` for the queue, `?` for the full list. Arrow, Enter, Space and Backspace keys are left to the controller in the PS5 browser.
-- **Folder sizes in the Size column**: folders on local and USB storage are measured automatically after each listing, one at a time. Each quick count stops after 3 seconds and then shows a lower bound such as `≥ 41.2 GB`; click ↻ to count everything. On `/` and remote shares, click **Calculate** in the Size column. Sorting by size includes folders.
-- **Folder size** (Tools menu): exact total size, file count and folder count of the selection.
-- **File-type icons** for folders, text, code, PDF, spreadsheets, documents, images, video, audio, archives, disk images, fonts, PKG and ELF files.
-- **Checksums** (Tools menu): MD5 or SHA-256 of selected files or whole folders as a background task with progress. The result window can compare against a pasted hash and save an `md5sum`/`sha256sum`-compatible `.md5`/`.sha256` file next to the selection.
-- **Compress** (Tools menu) the selection to `.zip` or `.tar` on the PS5. Entries are stored without compression so large game data packs at disk speed. ZIP64 and PAX headers are used automatically for files over 4 GiB/8 GiB and long names.
-- **Background transfers**: progress appears in a panel in the corner instead of covering the page. Click its header to shrink it to a slim progress bar. Keep browsing and working while tasks run; up to 3 run at once, and the folder on screen refreshes when they finish.
-- **Task queue**: turn on queue mode in the Queue window, then copy, move, delete, extract, change permissions, checksum or compress as usual. Each task is added to the queue instead of starting. Reorder or remove entries and start the queue. Queued copies and moves check their targets again when they start. "Stop queue after this task" appears under the running task.
-- **Finish notifications**: the PS5 shows a system notification when a task started from another device ends, when any task runs longer than a minute, when an upload ends, and when the queue finishes. Browsers show a toast, play a short chime and flash the tab title. Desktop notifications are used when the page is served over HTTPS or localhost.
-- **Shared clipboard** (top bar): a text box shared by every browser connected to the PS5. Type a URL, password or path on your phone and use it on the PS5, or open it as a folder. It is kept in memory only (64 KiB maximum) and a dot marks new text.
-- **Video and audio preview** for `.mp4`, `.m4v`, `.webm`, `.mkv`, `.mov`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav` and `.flac`, with seeking. Format support depends on the browser.
-- **Two-pane mode** (View menu, screens wider than 800px): a second folder list beside the main one with "Copy selected here", "Move selected here" and "Swap panes", for example USB on one side and internal storage on the other.
-- **New home-screen icon**: a modern gold folder with transfer arrows. A launcher that still shows the previous default icon is updated on the next start; an icon you replaced yourself is kept.
-- **Arabic UI** with right-to-left layout, and a language picker in the status bar (Auto, English, 中文, العربية).
+</details>
 
 ## Build
 
@@ -190,6 +255,11 @@ It prints PASS, FAIL or WARN for each check; WARN means a timing check was incon
 - The preparing stage may calculate folder size and check available space. It can be slow when a folder contains many files, but it helps prevent starting a copy, move, upload, or download operation that cannot be completed safely.
 
 ## Credits
+
+- **[owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager):** the original PS5 Web File Manager this edition is built on. License: GPLv3+.
+- **[Ahmed Alghazali](https://github.com/ahmed-idriss-alghazali):** v1.17 enhancements (new interface, icons and the features listed under "What's new").
+
+The original project was built with reference to these projects:
 
 This project was built with reference to these projects:
 
