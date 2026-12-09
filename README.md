@@ -64,6 +64,7 @@ PS5 web file manager payload. It runs an HTTP UI starting at port `8888`, regist
 - **Shared clipboard** (top bar): a text box shared by every browser connected to the PS5. Type a URL, password or path on your phone and use it on the PS5, or open it as a folder. It is kept in memory only (64 KiB maximum) and a dot marks new text.
 - **Video and audio preview** for `.mp4`, `.m4v`, `.webm`, `.mkv`, `.mov`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav` and `.flac`, with seeking. Format support depends on the browser.
 - **Two-pane mode** (View menu, screens wider than 800px): a second folder list beside the main one with "Copy selected here", "Move selected here" and "Swap panes", for example USB on one side and internal storage on the other.
+- **New home-screen icon**: a modern gold folder with transfer arrows. A launcher that still shows the previous default icon is updated on the next start; an icon you replaced yourself is kept.
 - **Arabic UI** with right-to-left layout, and a language picker in the status bar (Auto, English, 中文, العربية).
 
 ## Build

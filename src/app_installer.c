@@ -12,6 +12,7 @@
 #include <ps5/kernel.h>
 
 #include "asset.h"
+#include "hash.h"
 #include "pkg_installer.h"
 
 #define INCASSET(name, file)                    \
@@ -33,6 +34,51 @@ INCASSET(param_json, "assets/param.json");
 INCASSET(icon0_png, "assets/icon0.png");
 
 int sceAppInstUtilAppInstallAll(void *);
+
+/* The home-screen icon shipped up to v1.16. A launcher still using it gets
+   the current icon; an icon the user replaced is never touched. */
+#define OLD_DEFAULT_ICON_SIZE 33201
+#define OLD_DEFAULT_ICON_SHA256   "2c4007e646e1bf75f557386cc4e20fed2c0c8cf20deb0ff3bf40d20c6605d81d"
+
+static int
+icon_is_old_default(const char *path) {
+  unsigned char buffer[16384];
+  sha256_ctx_t ctx;
+  uint8_t digest[32];
+  char hex[65];
+  struct stat st;
+  FILE *file;
+  size_t n;
+
+  if(stat(path, &st) || st.st_size != OLD_DEFAULT_ICON_SIZE) return 0;
+  if(!(file = fopen(path, "rb"))) return 0;
+  sha256_init(&ctx);
+  while((n = fread(buffer, 1, sizeof(buffer), file)) > 0) sha256_update(&ctx, buffer, n);
+  fclose(file);
+  sha256_final(&ctx, digest);
+  hash_hex(digest, sizeof(digest), hex);
+  return !strcmp(hex, OLD_DEFAULT_ICON_SHA256);
+}
+
+/* Writes data to path through a temporary file, so a failure keeps the old one. */
+static int
+replace_file(const char *path, const uint8_t *data, size_t size) {
+  char temp[300];
+  FILE *file;
+
+  snprintf(temp, sizeof(temp), "%s.tmp", path);
+  if(!(file = fopen(temp, "wb"))) return -1;
+  if(fwrite(data, size, 1, file) != 1) {
+    fclose(file);
+    remove(temp);
+    return -1;
+  }
+  if(fclose(file) || rename(temp, path)) {
+    remove(temp);
+    return -1;
+  }
+  return 0;
+}
 
 static int
 install_file(const char *path, const uint8_t *data, size_t size) {
@@ -156,11 +202,23 @@ app_install_if_needed(unsigned short port) {
   snprintf(icon_path, sizeof(icon_path), "%s/icon0.png", sce_sys_dir);
 
   if(!stat(param_path, &st) && !stat(icon_path, &st)) {
+    int icon_updated = 0;
+
+    if(icon_is_old_default(icon_path)) {
+      if(replace_file(icon_path, icon0_png, icon0_png_size)) {
+        perror("update launcher icon");
+      } else {
+        puts("Updated launcher icon");
+        icon_updated = 1;
+      }
+    }
     err = update_launcher_port(param_path, port);
-    if(err <= 0) {
+    /* A new icon needs the app registered again before the home screen shows it. */
+    if(err <= 0 && !icon_updated) {
       if(err) perror("update launcher port");
       return err;
     }
+    if(err < 0) perror("update launcher port");
   }
 
   printf("Installing launcher app %s\n", title_id);
