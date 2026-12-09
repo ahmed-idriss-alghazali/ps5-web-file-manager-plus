@@ -38,6 +38,7 @@ if (BASE === "/" || !BASE.startsWith("/")) {
   console.error("--base must be an absolute folder other than /");
   process.exit(2);
 }
+const ON_NTFS = /^\/mnt\/ntfs\d+p\d+(\/|$)/.test(BASE);
 const ROOT = `${BASE}/wfm-selftest-${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}`;
 
 /* ---------- Reporting ---------- */
@@ -529,7 +530,7 @@ async function main() {
   });
   await check("game folder cover is reported (list icons=1)", async () => {
     // The server skips this lookup on NTFS and network storage (too slow).
-    if (/^\/mnt\/ntfs\d+p\d+(\/|$)/.test(BASE)) throw new Skip("covers are not looked up on NTFS storage");
+    if (ON_NTFS) throw new Skip("covers are not looked up on NTFS storage");
     const entries = await list(ROOT, { icons: "1" });
     const game = entries.find(entry => entry.name === "game");
     assert(game && game.icon === true, "icon flag missing on game/");
@@ -610,6 +611,13 @@ async function main() {
     equalBytes(await readFile(P("copyA/sub/deep/nested.bin")), fileData("files/sub/deep/nested.bin"), "moved content");
   });
   await check("change permissions recursively", async () => {
+    if (ON_NTFS) {
+      // NTFS keeps Windows permissions; the server refuses Unix modes there.
+      const created = await api("/api/chmod", { form: { paths: P("copyA/sub"), mode: "0750", recursive: "1" } });
+      const task = await waitTask(created.task_id);
+      assert(!task || task.state === "failed", "chmod on NTFS should be refused");
+      return "refused on NTFS, as designed";
+    }
     await runTask("/api/chmod", { paths: P("copyA/sub"), mode: "0750", recursive: "1" });
     const modes = (await list(P("copyA/sub"))).map(entry => entry.mode);
     if (modes.some(mode => mode !== 0o750)) throw new Inconclusive(`filesystem kept modes ${modes.map(m => m.toString(8)).join(",")} (exFAT/NTFS ignore Unix modes)`);

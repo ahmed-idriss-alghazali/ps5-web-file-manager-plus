@@ -127,7 +127,7 @@ jobs:
           usesh: true
           copyback: true
           prepare: |
-            pkg install -y gmake cmake autoconf automake libtool pkgconf git python3 libmicrohttpd node20 curl gettext-tools
+            pkg install -y gmake cmake autoconf automake libtool pkgconf git python3 libmicrohttpd node curl gettext-tools
           run: |
             set -e
             freebsd-version
