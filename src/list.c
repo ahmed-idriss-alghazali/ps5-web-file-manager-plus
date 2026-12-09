@@ -80,9 +80,10 @@ api_list(struct MHD_Connection *conn) {
     /* Grid view: game dump folders carry their own cover in sce_sys.
        Remote and NTFS listings skip the extra lookup per folder. */
     if(icons && S_ISDIR(st.st_mode) && !wfm_path_virtual(child)) {
-      char icon[PATH_MAX];
+      char sce_sys[PATH_MAX], icon[PATH_MAX];
       struct stat icon_st;
-      if(!path_join(icon, sizeof(icon), child, "sce_sys/icon0.png") &&
+      if(!path_join(sce_sys, sizeof(sce_sys), child, "sce_sys") &&
+         !path_join(icon, sizeof(icon), sce_sys, "icon0.png") &&
          !stat(icon, &icon_st) && S_ISREG(icon_st.st_mode)) {
         strbuf_append(&b, ",\"icon\":true");
       }

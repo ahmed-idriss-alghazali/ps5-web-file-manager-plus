@@ -1163,7 +1163,8 @@ async function loadSharedClipboard(force) {
     const data = await api("/api/clipboard", null, { method: "GET" });
     const version = Number(data.version || 0);
     if (force || !clipboardDirty) {
-      sharedClipboardTextEl.value = data.text || "";
+      // The server sends non-ASCII text byte by byte, like file names.
+      sharedClipboardTextEl.value = decodeFsText(data.text || "");
       clipboardDirty = false;
       clipboardLoadedVersion = version;
       sharedClipboardReloadBtn.hidden = true;

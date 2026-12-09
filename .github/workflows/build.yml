@@ -4,6 +4,10 @@ on:
   push:
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash  # -eo pipefail: "| tee" must not hide a failing command
+
 jobs:
   ps5:
     name: PS5 payload (web-file-mgr.elf)

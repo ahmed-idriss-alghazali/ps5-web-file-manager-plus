@@ -126,14 +126,32 @@ async function apiError(path, options, expectedCode) {
 }
 
 const join = (dir, name) => dir.replace(/\/+$/, "") + "/" + name;
+
+/* The server sends each byte >= 0x80 of names and text as its own \u00XX
+   character so legacy, non-UTF-8 USB names survive; the web page turns
+   them back into bytes and decodes UTF-8. Do the same here. */
+function fsText(text) {
+  if (typeof text !== "string" || !/[\u0080-\u00ff]/.test(text) || /[^\u0000-\u00ff]/.test(text)) return text;
+  const bytes = Buffer.from(text, "latin1");
+  const decoded = bytes.toString("utf8");
+  return decoded.includes("\ufffd") ? text : decoded;
+}
+
+const decodeEntry = entry => ({ ...entry, name: fsText(entry.name), path: fsText(entry.path) });
 const basename = path => path.replace(/\/+$/, "").split("/").pop();
 
 async function list(path, extra) {
-  return (await api("/api/list", { query: { path, ...(extra || {}) } })).entries;
+  return (await api("/api/list", { query: { path, ...(extra || {}) } })).entries.map(decodeEntry);
 }
 
 async function existsIn(dir, name) {
   return (await list(dir)).some(entry => entry.name === name);
+}
+
+async function search(path, q, limit) {
+  const data = await api("/api/search", { query: { path, q, ...(limit ? { limit } : {}) } });
+  data.entries = data.entries.map(decodeEntry);
+  return data;
 }
 
 async function readFile(path) {
@@ -605,19 +623,19 @@ async function main() {
 
   group("5. Search, folder size, checksums");
   await check("search by substring, any letter case", async () => {
-    const data = await api("/api/search", { query: { path: ROOT, q: "NESTED" } });
+    const data = await search(ROOT, "NESTED");
     assert(data.entries.some(entry => entry.path === P("files/sub/deep/nested.bin")), "nested.bin not found");
     return `${data.entries.length} result(s)`;
   });
   await check("search with wildcards and a result limit", async () => {
-    const data = await api("/api/search", { query: { path: ROOT, q: "*.bin" } });
+    const data = await search(ROOT, "*.bin");
     assert(data.entries.every(entry => entry.name.endsWith(".bin")), "non-matching result");
     assert(data.entries.length >= 4, `only ${data.entries.length} .bin files found`);
-    const limited = await api("/api/search", { query: { path: ROOT, q: "*", limit: "2" } });
+    const limited = await search(ROOT, "*", "2");
     assert(limited.entries.length === 2 && limited.truncated, "limit not applied");
   });
   await check("search finds Unicode names", async () => {
-    const data = await api("/api/search", { query: { path: ROOT, q: "测试" } });
+    const data = await search(ROOT, "测试");
     assert(data.entries.some(entry => entry.name === UNICODE_NAME), "unicode file not found");
   });
   await check("folder size (exact and quick)", async () => {
@@ -700,6 +718,7 @@ async function main() {
     const saved = await api("/api/clipboard", { body: text, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     assert(saved.version > before, "version did not increase");
     const now = await api("/api/clipboard", { method: "GET" });
+    now.text = fsText(now.text);
     assert(now.text === text, `read back ${JSON.stringify(now.text)}`);
     assert((await tasks()).clipboard_version === now.version, "tasks poll reports a different version");
   });
