@@ -16,6 +16,7 @@
 #include "path_util.h"
 #include "vfs.h"
 #include "transfer.h"
+#include "notify.h"
 
 #define UPLOAD_BUFFER_SIZE (1024 * 1024)
 
@@ -196,6 +197,14 @@ finish_upload_task_locked(file_task_t *task, task_state_t state, const char *cur
                current ? current : task->src);
     }
     task->updated_at = completed_at;
+    /* Uploads always come from another device; tell whoever is at the PS5. */
+    if(state != TASK_CANCELED) {
+      char name[96];
+      path_basename_copy(task->src, name, sizeof(name));
+      notify_user("Web File Manager\nUpload %s: %s%s",
+                  state == TASK_DONE ? "finished" : "failed", name,
+                  task->src_count > 1 ? " ..." : "");
+    }
   }
 }
 
@@ -334,16 +343,13 @@ api_upload_prepare(struct MHD_Connection *conn, const char *body,
     return send_json_error(conn, MHD_HTTP_BAD_REQUEST, "invalid path");
   }
 
-  pthread_mutex_lock(&g_tasks_lock);
-  remove_finished_tasks_locked();
-  if(has_active_task_locked()) {
-    pthread_mutex_unlock(&g_tasks_lock);
+  if(path_busy(path, 0)) {
+    enum MHD_Result busy = send_path_busy(conn, path);
     free_task(task);
     free(path); free(src); free(total_text); free(count_text);
     free(rels); free(sizes); free(overwrite);
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
+    return busy;
   }
-  pthread_mutex_unlock(&g_tasks_lock);
 
   if(usbntfs_path(path) && usbntfs_access(path, W_OK)) {
     free_task(task);
@@ -377,13 +383,6 @@ api_upload_prepare(struct MHD_Connection *conn, const char *body,
 
   pthread_mutex_lock(&g_tasks_lock);
   remove_finished_tasks_locked();
-  if(has_active_task_locked()) {
-    pthread_mutex_unlock(&g_tasks_lock);
-    free_task(task);
-    free(path); free(src); free(total_text); free(count_text);
-    free(rels); free(sizes); free(overwrite);
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
-  }
   task->id = g_next_task_id++;
   task->next = g_tasks;
   g_tasks = task;

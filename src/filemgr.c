@@ -36,6 +36,7 @@
 #include "transfer.h"
 #include "notify.h"
 #include "browser_patch.h"
+#include "pack.h"
 
 #define TRANSFER_ALERT_THRESHOLD (10 * 60)
 
@@ -258,6 +259,7 @@ api_error_code(const char *msg) {
   if(!strcmp(msg, "file changed since it was opened")) return "text_file_changed";
   if(!strcmp(msg, "text file is not writable")) return "text_file_not_writable";
   if(!strcmp(msg, "file already exists")) return "file_already_exists";
+  if(!strcmp(msg, "destination exists")) return "destination_exists";
   if(!strcmp(msg, "destination must be a directory for multiple items")) {
     return "destination_must_be_directory";
   }
@@ -1004,6 +1006,37 @@ task_worker(void *arg) {
   if(task->op == TASK_EXTRACT) {
     return extract_task_worker(task);
   }
+  if(task->op == TASK_HASH) {
+    hash_task_run(task);
+    return NULL;
+  }
+  if(task->op == TASK_COMPRESS) {
+    compress_task_run(task);
+    return NULL;
+  }
+  if((task->op == TASK_COPY || task->op == TASK_MOVE) && task->from_queue) {
+    /* Earlier queue entries may have created or removed these paths. */
+    for(size_t i = 0; i < task->src_count; i++) {
+      char target[PATH_MAX];
+      char error[128] = {0};
+
+      if(task_target_path(task, task->srcs[i], target, sizeof(target))) {
+        task_update(task, TASK_FAILED, task->srcs[i], 0, strerror(errno));
+        return NULL;
+      }
+      if(validate_task_target(task->srcs[i], target, task->overwrite,
+                              error, sizeof(error))) {
+        if(errno == EEXIST && !task->overwrite) {
+          task_set_error_code(task, "destination_exists", target);
+        } else if(!strcmp(error, "source not found")) {
+          task_set_error_code(task, "source_not_found", task->srcs[i]);
+        }
+        task_update(task, TASK_FAILED, task->srcs[i], 0,
+                    error[0] ? error : strerror(errno));
+        return NULL;
+      }
+    }
+  }
   if(task->op == TASK_COPY || task->op == TASK_MOVE) {
     char error[160] = {0};
     char code[64] = {0};
@@ -1167,6 +1200,436 @@ task_worker(void *arg) {
   return NULL;
 }
 
+#define QUEUE_MAX_ENTRIES 100
+
+/* Tasks started directly run side by side, up to MAX_PARALLEL_TASKS; more
+   wait for a free slot. The user queue runs one entry at a time: on a single
+   drive one stream is fastest, while copies between different drives gain
+   from running together. Two tasks never touch overlapping paths when either
+   of them writes there. */
+#define MAX_PARALLEL_TASKS 3
+
+static int g_queue_running;
+static size_t g_queue_done;
+static size_t g_queue_failed;
+
+static void dispatch_locked(void);
+
+/* Every task thread ends here so waiting tasks and the queue advance and PS5
+   notifications fire no matter which operation finished. */
+static void *
+task_thread(void *arg) {
+  file_task_t *task = arg;
+
+  task_worker(task);
+  task_notify_finished(task);
+  pthread_mutex_lock(&g_tasks_lock);
+  if(task->from_queue) {
+    if(task->state == TASK_DONE) g_queue_done++;
+    else g_queue_failed++;
+  }
+  task->worker_active = 0;
+  dispatch_locked();
+  pthread_mutex_unlock(&g_tasks_lock);
+  return NULL;
+}
+
+/* Caller holds g_tasks_lock. */
+static int
+start_task_thread_locked(file_task_t *task) {
+  task->worker_active = 1;
+  if(pthread_create(&task->thread, NULL, task_thread, task)) {
+    task->worker_active = 0;
+    task->state = TASK_FAILED;
+    snprintf(task->error, sizeof(task->error), "pthread_create failed");
+    task->updated_at = time(NULL);
+    return -1;
+  }
+  pthread_detach(task->thread);
+  return 0;
+}
+
+static file_task_t *
+next_held_task_locked(void) {
+  file_task_t *task, *next = NULL;
+
+  for(task = g_tasks; task; task = task->next) {
+    if(task->held && task->state == TASK_QUEUED &&
+       (!next || task->queue_seq < next->queue_seq)) next = task;
+  }
+  return next;
+}
+
+static size_t
+held_task_count_locked(void) {
+  size_t count = 0;
+
+  for(file_task_t *task = g_tasks; task; task = task->next) {
+    if(task->held && task->state == TASK_QUEUED) count++;
+  }
+  return count;
+}
+
+/* ---- Paths each task reads and writes ---- */
+
+typedef struct access_entry {
+  char *path;
+  int write;
+} access_entry_t;
+
+typedef struct access_set {
+  access_entry_t *items;
+  size_t count;
+  size_t cap;
+} access_set_t;
+
+static void
+access_add(access_set_t *set, const char *path, int write) {
+  char *copy;
+
+  if(!path || !path[0]) return;
+  if(set->count == set->cap) {
+    size_t cap = set->cap ? set->cap * 2 : 8;
+    access_entry_t *grown = realloc(set->items, cap * sizeof(*grown));
+    if(!grown) return;
+    set->items = grown;
+    set->cap = cap;
+  }
+  if(!(copy = strdup(path))) return;
+  set->items[set->count].path = copy;
+  set->items[set->count].write = write;
+  set->count++;
+}
+
+static void
+access_free(access_set_t *set) {
+  for(size_t i = 0; i < set->count; i++) free(set->items[i].path);
+  free(set->items);
+  memset(set, 0, sizeof(*set));
+}
+
+static void
+task_access(file_task_t *task, access_set_t *set) {
+  for(size_t i = 0; i < task->src_count; i++) {
+    const char *src = task->srcs[i];
+    char target[PATH_MAX];
+
+    switch(task->op) {
+    case TASK_COPY:
+    case TASK_MOVE:
+      access_add(set, src, task->op == TASK_MOVE);
+      if(!task_target_path(task, src, target, sizeof(target))) access_add(set, target, 1);
+      break;
+    case TASK_DELETE:
+    case TASK_CHMOD:
+      access_add(set, src, 1);
+      break;
+    case TASK_EXTRACT:
+      access_add(set, src, 0);
+      if(task->extract_destinations && task->extract_destinations[i]) {
+        access_add(set, task->extract_destinations[i], 1);
+      }
+      break;
+    case TASK_HASH:
+    case TASK_COMPRESS:
+      access_add(set, src, 0);
+      break;
+    default:
+      break;
+    }
+  }
+  if(task->op == TASK_COMPRESS) access_add(set, task->dst, 1);
+}
+
+/* Same path, or one inside the other. */
+static int
+paths_overlap(const char *a, const char *b) {
+  size_t la = strlen(a), lb = strlen(b), n;
+
+  while(la > 1 && a[la - 1] == '/') la--;
+  while(lb > 1 && b[lb - 1] == '/') lb--;
+  if((la == 1 && a[0] == '/') || (lb == 1 && b[0] == '/')) return 1;
+  n = la < lb ? la : lb;
+  if(strncmp(a, b, n)) return 0;
+  if(la == lb) return 1;
+  return (la < lb ? b[n] : a[n]) == '/';
+}
+
+/* Tasks that occupy paths. Uploads and downloads stream through a browser
+   and are checked where they write instead. */
+static int
+scheduled_task(const file_task_t *task) {
+  return !task->held && task_is_active(task) && task->op != TASK_PKG_INSTALL &&
+         task->op != TASK_UPLOAD && task->op != TASK_DOWNLOAD;
+}
+
+static size_t
+running_slots_locked(void) {
+  size_t count = 0;
+
+  for(file_task_t *task = g_tasks; task; task = task->next) {
+    if(scheduled_task(task) && !task->waiting) count++;
+  }
+  return count;
+}
+
+#define CONFLICT_RUNNING 0       /* Only tasks that are running. */
+#define CONFLICT_ALL 1           /* Running and waiting tasks. */
+#define CONFLICT_OLDER_WAITING 2 /* Running, and waiting tasks started earlier. */
+
+/* Non-zero when task shares a path with another active task and either one
+   writes it. The overlapping path of task is copied to arg. */
+static int
+task_conflict_locked(file_task_t *task, char *arg, size_t arg_size,
+                     int include_waiting) {
+  access_set_t mine = {0};
+  int found = 0;
+
+  task_access(task, &mine);
+  for(file_task_t *other = g_tasks; other && !found; other = other->next) {
+    access_set_t theirs = {0};
+
+    if(other == task || !scheduled_task(other)) continue;
+    if(other->waiting && !(include_waiting == CONFLICT_ALL ||
+                           (include_waiting == CONFLICT_OLDER_WAITING &&
+                            other->id < task->id))) continue;
+    task_access(other, &theirs);
+    for(size_t i = 0; i < mine.count && !found; i++) {
+      for(size_t j = 0; j < theirs.count && !found; j++) {
+        if((mine.items[i].write || theirs.items[j].write) &&
+           paths_overlap(mine.items[i].path, theirs.items[j].path)) {
+          found = 1;
+          if(arg) snprintf(arg, arg_size, "%s", mine.items[i].path);
+        }
+      }
+    }
+    access_free(&theirs);
+  }
+  access_free(&mine);
+  return found;
+}
+
+/* Whether a running task uses path. strict: any read or write of a path that
+   overlaps it (rename, mkdir, text saves). Otherwise only when path lies in
+   or under something a task writes (uploads into a folder). */
+int
+path_busy(const char *path, int strict) {
+  int busy = 0;
+
+  if(!path) return 0;
+  pthread_mutex_lock(&g_tasks_lock);
+  for(file_task_t *task = g_tasks; task && !busy; task = task->next) {
+    access_set_t set = {0};
+
+    if(!scheduled_task(task)) continue;
+    task_access(task, &set);
+    for(size_t i = 0; i < set.count && !busy; i++) {
+      if(strict ? paths_overlap(path, set.items[i].path) :
+         set.items[i].write && paths_overlap(path, set.items[i].path) &&
+         strlen(path) >= strlen(set.items[i].path)) busy = 1;
+    }
+    access_free(&set);
+  }
+  pthread_mutex_unlock(&g_tasks_lock);
+  return busy;
+}
+
+enum MHD_Result
+send_path_busy(struct MHD_Connection *conn, const char *path) {
+  return send_json_error_detail(conn, MHD_HTTP_CONFLICT,
+                                "the path is used by a running task",
+                                "path_busy", path);
+}
+
+/* Caller holds g_tasks_lock. Starts waiting tasks while slots are free, and
+   the next queue entry once the previous one has finished. */
+static void
+dispatch_locked(void) {
+  for(;;) {
+    file_task_t *next = NULL;
+
+    if(running_slots_locked() >= MAX_PARALLEL_TASKS) break;
+    for(file_task_t *task = g_tasks; task; task = task->next) {
+      /* Overlapping tasks keep the order they were started in. */
+      if(scheduled_task(task) && task->waiting && (!next || task->id < next->id) &&
+         !task_conflict_locked(task, NULL, 0, CONFLICT_OLDER_WAITING)) next = task;
+    }
+    if(!next) break;
+    next->waiting = 0;
+    next->wait_conflict = 0;
+    next->created_at = time(NULL);
+    next->updated_at = next->created_at;
+    start_task_thread_locked(next);
+  }
+
+  while(g_queue_running) {
+    file_task_t *next;
+
+    for(file_task_t *task = g_tasks; task; task = task->next) {
+      if(task->from_queue && !task->held && task_is_active(task)) return;
+    }
+    if(!(next = next_held_task_locked())) {
+      g_queue_running = 0;
+      if(g_queue_done || g_queue_failed) {
+        notify_user("Web File Manager\nQueue finished: %zu done, %zu failed",
+                    g_queue_done, g_queue_failed);
+      }
+      g_queue_done = 0;
+      g_queue_failed = 0;
+      return;
+    }
+    if(running_slots_locked() >= MAX_PARALLEL_TASKS ||
+       task_conflict_locked(next, NULL, 0, CONFLICT_ALL)) return;
+    next->held = 0;
+    next->from_queue = 1;
+    next->created_at = time(NULL);
+    next->updated_at = next->created_at;
+    if(!start_task_thread_locked(next)) return;
+    g_queue_failed++;
+  }
+}
+
+/* Takes ownership of task. hold = add to the user queue instead of running. */
+static enum MHD_Result
+submit_task(struct MHD_Connection *conn, file_task_t *task, int hold) {
+  strbuf_t b = {0};
+  char busy_path[PATH_MAX] = {0};
+  unsigned long id;
+  int waiting = 0;
+  int conflict = 0;
+
+  task->remote_client = request_from_remote_client(conn);
+  task->state = TASK_QUEUED;
+  task->created_at = time(NULL);
+  task->updated_at = task->created_at;
+
+  pthread_mutex_lock(&g_tasks_lock);
+  remove_finished_tasks_locked();
+  if(hold && held_task_count_locked() >= QUEUE_MAX_ENTRIES) {
+    pthread_mutex_unlock(&g_tasks_lock);
+    free_task(task);
+    return send_json_error_detail(conn, MHD_HTTP_CONFLICT, "the queue is full",
+                                  "queue_full", NULL);
+  }
+  /* Paths another task uses: wait for it rather than fail. Running both
+     could read half-written files or remove what the other still needs. */
+  if(!hold) conflict = task_conflict_locked(task, busy_path, sizeof(busy_path), CONFLICT_ALL);
+  task->id = g_next_task_id++;
+  task->queue_seq = task->id;
+  task->held = hold;
+  task->waiting = !hold;
+  task->next = g_tasks;
+  g_tasks = task;
+  id = task->id;
+  if(!hold) {
+    if(!conflict && running_slots_locked() < MAX_PARALLEL_TASKS) {
+      task->waiting = 0;
+      start_task_thread_locked(task);
+    } else {
+      waiting = 1;
+      task->wait_conflict = conflict;
+    }
+  }
+  pthread_mutex_unlock(&g_tasks_lock);
+
+  strbuf_printf(&b, "{\"ok\":true,\"task_id\":%lu,\"queued\":%s,\"waiting\":%s,\"wait_reason\":\"%s\",\"busy_path\":",
+                id, hold ? "true" : "false", waiting ? "true" : "false",
+                !waiting ? "" : conflict ? "conflict" : "slot");
+  json_escape(&b, conflict ? busy_path : "");
+  strbuf_append(&b, "}");
+  return send_buffer(conn, MHD_HTTP_OK, b.data, "application/json");
+}
+
+static int
+form_flag(const char *body, size_t body_size, const char *key) {
+  char *value = body_form_value(body, body_size, key);
+  int set = value && !strcmp(value, "1");
+
+  free(value);
+  return set;
+}
+
+/* Detach a held entry from the task list. Caller holds g_tasks_lock. */
+static file_task_t *
+unlink_held_task_locked(unsigned long id) {
+  for(file_task_t **link = &g_tasks; *link; link = &(*link)->next) {
+    file_task_t *task = *link;
+    if(task->id == id && task->held && task->state == TASK_QUEUED) {
+      *link = task->next;
+      task->next = NULL;
+      return task;
+    }
+  }
+  return NULL;
+}
+
+static enum MHD_Result
+api_queue(struct MHD_Connection *conn, const char *url, const char *method) {
+  char *id_text = query_value(conn, "id");
+  char *dir = query_value(conn, "dir");
+  unsigned long id = id_text ? strtoul(id_text, NULL, 10) : 0;
+  const char *action = url + strlen("/api/queue/");
+  file_task_t *removed = NULL;
+  int found = 1;
+
+  free(id_text);
+  if(strcmp(method, MHD_HTTP_METHOD_POST)) {
+    free(dir);
+    return send_json_error(conn, MHD_HTTP_METHOD_NOT_ALLOWED, "invalid method");
+  }
+  pthread_mutex_lock(&g_tasks_lock);
+  if(!strcmp(action, "start")) {
+    if(!g_queue_running) {
+      g_queue_done = 0;
+      g_queue_failed = 0;
+    }
+    g_queue_running = 1;
+    dispatch_locked();
+  } else if(!strcmp(action, "stop")) {
+    g_queue_running = 0;
+  } else if(!strcmp(action, "remove")) {
+    found = (removed = unlink_held_task_locked(id)) != NULL;
+  } else if(!strcmp(action, "clear")) {
+    file_task_t *task;
+    while((task = next_held_task_locked())) {
+      task = unlink_held_task_locked(task->id);
+      task->next = removed;
+      removed = task;
+    }
+  } else if(!strcmp(action, "move")) {
+    file_task_t *task = find_task_locked(id), *other = NULL;
+    int up = dir && !strcmp(dir, "up");
+
+    found = task && task->held;
+    if(found) {
+      for(file_task_t *t = g_tasks; t; t = t->next) {
+        if(!t->held || t == task) continue;
+        if(up ? t->queue_seq < task->queue_seq && (!other || t->queue_seq > other->queue_seq)
+              : t->queue_seq > task->queue_seq && (!other || t->queue_seq < other->queue_seq)) {
+          other = t;
+        }
+      }
+      if(other) {
+        unsigned long seq = task->queue_seq;
+        task->queue_seq = other->queue_seq;
+        other->queue_seq = seq;
+      }
+    }
+  } else {
+    found = -1;
+  }
+  pthread_mutex_unlock(&g_tasks_lock);
+  free(dir);
+  while(removed) {
+    file_task_t *next = removed->next;
+    free_task(removed);
+    removed = next;
+  }
+  if(found < 0) return send_json_error(conn, MHD_HTTP_NOT_FOUND, "unknown api");
+  return found ? send_json_ok(conn) :
+                 send_json_error(conn, MHD_HTTP_NOT_FOUND, "active task not found");
+}
+
 void
 filemgr_recover_extract_tasks(void) {
   archive_helper_snapshot_t *snapshots = NULL;
@@ -1201,14 +1664,11 @@ filemgr_recover_extract_tasks(void) {
 
     pthread_mutex_lock(&g_tasks_lock);
     if(task->id >= g_next_task_id) g_next_task_id = task->id + 1;
+    task->queue_seq = task->id;
     task->next = g_tasks;
     g_tasks = task;
+    start_task_thread_locked(task);
     pthread_mutex_unlock(&g_tasks_lock);
-    if(pthread_create(&task->thread, NULL, task_worker, task)) {
-      task_update(task, TASK_FAILED, NULL, 0, "pthread_create failed");
-    } else {
-      pthread_detach(task->thread);
-    }
   }
   archive_helper_free_snapshots(snapshots, count);
 }
@@ -1216,9 +1676,9 @@ filemgr_recover_extract_tasks(void) {
 static enum MHD_Result
 create_task_response(struct MHD_Connection *conn, task_op_t op,
                      char **srcs, size_t src_count, const char *dst,
-                     int overwrite, unsigned int chmod_mode, int recursive) {
+                     int overwrite, unsigned int chmod_mode, int recursive,
+                     int hold) {
   file_task_t *task = calloc(1, sizeof(file_task_t));
-  strbuf_t b = {0};
   struct stat st;
   size_t i;
 
@@ -1256,6 +1716,7 @@ create_task_response(struct MHD_Connection *conn, task_op_t op,
   task->state = TASK_QUEUED;
   task->chmod_mode = chmod_mode;
   task->recursive = recursive;
+  task->overwrite = overwrite;
   task->srcs = srcs;
   task->src_count = src_count;
   snprintf(task->src, sizeof(task->src), "%s%s",
@@ -1272,29 +1733,7 @@ create_task_response(struct MHD_Connection *conn, task_op_t op,
       snprintf(task->dst, sizeof(task->dst), "%s", dst);
     }
   }
-  task->created_at = time(NULL);
-  task->updated_at = task->created_at;
-
-  pthread_mutex_lock(&g_tasks_lock);
-  remove_finished_tasks_locked();
-  if(has_active_task_locked()) {
-    pthread_mutex_unlock(&g_tasks_lock);
-    return task_request_error(conn, task, srcs, src_count,
-                              MHD_HTTP_CONFLICT, "another task is running");
-  }
-  task->id = g_next_task_id++;
-  task->next = g_tasks;
-  g_tasks = task;
-  pthread_mutex_unlock(&g_tasks_lock);
-
-  if(pthread_create(&task->thread, NULL, task_worker, task)) {
-    task_update(task, TASK_FAILED, NULL, 0, "pthread_create failed");
-  } else {
-    pthread_detach(task->thread);
-  }
-
-  strbuf_printf(&b, "{\"ok\":true,\"task_id\":%lu}", task->id);
-  return send_buffer(conn, MHD_HTTP_OK, b.data, "application/json");
+  return submit_task(conn, task, hold);
 }
 
 static enum MHD_Result
@@ -1330,6 +1769,12 @@ api_tasks(struct MHD_Connection *conn) {
     json_escape(&b, task->error_code);
     strbuf_append(&b, ",\"error_arg\":");
     json_escape(&b, task->error_arg);
+    strbuf_printf(&b, ",\"held\":%s,\"waiting\":%s,\"wait_reason\":\"%s\",\"queue_seq\":%lu,\"has_result\":%s,\"remote\":%s",
+                  task->held ? "true" : "false", task->waiting ? "true" : "false",
+                  !task->waiting ? "" : task->wait_conflict ? "conflict" : "slot",
+                  task->queue_seq,
+                  task->result ? "true" : "false",
+                  task->remote_client ? "true" : "false");
     strbuf_printf(&b, ",\"src_count\":%zu,\"completed_count\":%zu,\"total\":%llu,\"done\":%llu,\"speed\":%llu,\"eta\":%llu,\"cancel_requested\":%s,\"created_at\":%lld,\"elapsed\":%lld,\"total_elapsed\":%lld,\"updated_at\":%lld}",
                   task->src_count, task->upload_completed,
                   task->total, task->done, task->speed, task->eta,
@@ -1340,7 +1785,9 @@ api_tasks(struct MHD_Connection *conn) {
                   (long long)task->updated_at);
     if(!task_is_active(task) && task->op != TASK_DOWNLOAD) task->reported = 1;
   }
-  strbuf_printf(&b, "],\"now\":%lld,\"completion\":", (long long)now);
+  strbuf_printf(&b, "],\"now\":%lld,\"queue_running\":%s,\"clipboard_version\":%lu,\"completion\":",
+                (long long)now, g_queue_running ? "true" : "false",
+                clipboard_version());
   if(g_last_completion.id) {
     strbuf_printf(&b, "{\"id\":%lu,\"op\":\"%s\",\"src\":",
                   g_last_completion.id, task_op_name(g_last_completion.op));
@@ -1367,9 +1814,19 @@ api_cancel(struct MHD_Connection *conn) {
 
   free(idstr);
   pthread_mutex_lock(&g_tasks_lock);
+  if((task = unlink_held_task_locked(id))) {
+    pthread_mutex_unlock(&g_tasks_lock);
+    free_task(task);
+    return send_json_ok(conn);
+  }
   for(task = g_tasks; task; task = task->next) {
     if(task->id == id && task->op != TASK_PKG_INSTALL && task_is_active(task)) {
       task->cancel_requested = 1;
+      if(task->waiting) {
+        task->waiting = 0;
+        task->state = TASK_CANCELED;
+        snprintf(task->error, sizeof(task->error), "canceled");
+      }
       if(task->op == TASK_DOWNLOAD && task->state == TASK_QUEUED) {
         task->state = TASK_CANCELED;
         snprintf(task->error, sizeof(task->error), "canceled");
@@ -1576,7 +2033,8 @@ api_copy(struct MHD_Connection *conn, const char *body, size_t body_size) {
     }
   }
   ret = create_task_response(conn, TASK_COPY, paths, count, dst,
-                             overwrite && !strcmp(overwrite, "1"), 0, 0);
+                             overwrite && !strcmp(overwrite, "1"), 0, 0,
+                             form_flag(body, body_size, "queue"));
   free(paths_raw); free(dst); free(overwrite);
   return ret;
 }
@@ -1595,7 +2053,8 @@ api_move(struct MHD_Connection *conn, const char *body, size_t body_size) {
     return send_json_error(conn, MHD_HTTP_BAD_REQUEST, NULL);
   }
   ret = create_task_response(conn, TASK_MOVE, paths, count, dst,
-                             overwrite && !strcmp(overwrite, "1"), 0, 0);
+                             overwrite && !strcmp(overwrite, "1"), 0, 0,
+                             form_flag(body, body_size, "queue"));
   free(paths_raw); free(dst); free(overwrite);
   return ret;
 }
@@ -1617,7 +2076,8 @@ api_delete(struct MHD_Connection *conn, const char *body, size_t body_size) {
       return send_json_error(conn, MHD_HTTP_BAD_REQUEST, "invalid path");
     }
   }
-  ret = create_task_response(conn, TASK_DELETE, paths, count, NULL, 0, 0, 0);
+  ret = create_task_response(conn, TASK_DELETE, paths, count, NULL, 0, 0, 0,
+                             form_flag(body, body_size, "queue"));
   free(paths_raw);
   return ret;
 }
@@ -1630,18 +2090,15 @@ api_rename(struct MHD_Connection *conn) {
   char target[PATH_MAX];
   int ret;
 
-  pthread_mutex_lock(&g_tasks_lock);
-  if(has_active_task_locked()) {
-    pthread_mutex_unlock(&g_tasks_lock);
-    free(path); free(name);
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
-  }
-  pthread_mutex_unlock(&g_tasks_lock);
-
   if(!path || !name || path_dirname(path, parent, sizeof(parent)) ||
      path_join(target, sizeof(target), parent, name)) {
     free(path); free(name);
     return send_json_error(conn, MHD_HTTP_BAD_REQUEST, NULL);
+  }
+  if(path_busy(path, 1) || path_busy(target, 1)) {
+    enum MHD_Result busy = send_path_busy(conn, path);
+    free(path); free(name);
+    return busy;
   }
 
   ret = rename(path, target);
@@ -1657,17 +2114,14 @@ api_mkdir(struct MHD_Connection *conn) {
   char target[PATH_MAX];
   int ret;
 
-  pthread_mutex_lock(&g_tasks_lock);
-  if(has_active_task_locked()) {
-    pthread_mutex_unlock(&g_tasks_lock);
-    free(path); free(name);
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
-  }
-  pthread_mutex_unlock(&g_tasks_lock);
-
   if(!path || !name || path_join(target, sizeof(target), path, name)) {
     free(path); free(name);
     return send_json_error(conn, MHD_HTTP_BAD_REQUEST, NULL);
+  }
+  if(path_busy(target, 1)) {
+    enum MHD_Result busy = send_path_busy(conn, target);
+    free(path); free(name);
+    return busy;
   }
   ret = mkdir(target, 0777);
   if(!ret) {
@@ -1774,12 +2228,6 @@ api_launch_elf(struct MHD_Connection *conn, const char *body,
     free(path);
     return result;
   }
-  if(has_active_task()) {
-    free(path);
-    return send_json_error(conn, MHD_HTTP_CONFLICT,
-                           "another task is running");
-  }
-
   if(archive_helper_send_elf(path)) {
     int error = errno;
     result = send_json_error_detail(
@@ -1892,7 +2340,6 @@ api_extract(struct MHD_Connection *conn, const char *body, size_t body_size) {
   }
   {
     file_task_t *task = calloc(1, sizeof(*task));
-    strbuf_t response = {0};
 
     if(!task || (password && password[0] &&
                  !(task->password = strdup(password)))) {
@@ -1910,33 +2357,10 @@ api_extract(struct MHD_Connection *conn, const char *body, size_t body_size) {
     snprintf(task->src, sizeof(task->src), "%s%s",
              paths[0], count > 1 ? " ..." : "");
     snprintf(task->dst, sizeof(task->dst), "%s", destination);
-    task->created_at = time(NULL);
-    task->updated_at = task->created_at;
     paths = NULL;
     destinations = NULL;
     count = 0;
-
-    pthread_mutex_lock(&g_tasks_lock);
-    remove_finished_tasks_locked();
-    if(has_active_task_locked()) {
-      pthread_mutex_unlock(&g_tasks_lock);
-      free_task(task);
-      result = send_json_error(conn, MHD_HTTP_CONFLICT,
-                               "another task is running");
-      goto done;
-    }
-    task->id = g_next_task_id++;
-    task->next = g_tasks;
-    g_tasks = task;
-    pthread_mutex_unlock(&g_tasks_lock);
-
-    if(pthread_create(&task->thread, NULL, task_worker, task)) {
-      task_update(task, TASK_FAILED, NULL, 0, "pthread_create failed");
-    } else {
-      pthread_detach(task->thread);
-    }
-    strbuf_printf(&response, "{\"ok\":true,\"task_id\":%lu}", task->id);
-    result = send_buffer(conn, MHD_HTTP_OK, response.data, "application/json");
+    result = submit_task(conn, task, form_flag(body, body_size, "queue"));
   }
 
 done:
@@ -1974,7 +2398,8 @@ api_chmod(struct MHD_Connection *conn, const char *body, size_t body_size) {
                                   "invalid_mode", NULL);
   }
   ret = create_task_response(conn, TASK_CHMOD, paths, count, NULL, 0, mode,
-                             recursive_text && !strcmp(recursive_text, "1"));
+                             recursive_text && !strcmp(recursive_text, "1"),
+                             form_flag(body, body_size, "queue"));
   free(paths_raw); free(mode_text); free(recursive_text);
   return ret;
 }
@@ -2153,11 +2578,134 @@ api_install_pkg(struct MHD_Connection *conn, const char *body,
   return send_buffer(conn, MHD_HTTP_OK, json.data, "application/json");
 }
 
+static enum MHD_Result
+api_checksum(struct MHD_Connection *conn, const char *body, size_t body_size) {
+  char *paths_raw = body_form_value(body, body_size, "paths");
+  char *algo = body_form_value(body, body_size, "algo");
+  char **paths = NULL;
+  size_t count = 0;
+  file_task_t *task;
+  int hash_algo;
+
+  hash_algo = algo && !strcmp(algo, "md5") ? HASH_ALGO_MD5 :
+              algo && !strcmp(algo, "sha256") ? HASH_ALGO_SHA256 : -1;
+  free(algo);
+  if(!paths_raw || hash_algo < 0 || parse_paths(paths_raw, &paths, &count) || !count) {
+    free(paths_raw);
+    free_paths(paths, count);
+    return send_json_error(conn, MHD_HTTP_BAD_REQUEST, "invalid path");
+  }
+  free(paths_raw);
+  for(size_t i = 0; i < count; i++) {
+    struct stat st;
+    if(lstat(paths[i], &st)) {
+      enum MHD_Result ret = send_json_error_detail(conn, MHD_HTTP_NOT_FOUND,
+                                                   "file not found", "file_not_found",
+                                                   paths[i]);
+      free_paths(paths, count);
+      return ret;
+    }
+  }
+  if(!(task = calloc(1, sizeof(*task)))) {
+    free_paths(paths, count);
+    return send_json_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "out of memory");
+  }
+  task->op = TASK_HASH;
+  task->hash_algo = hash_algo;
+  task->srcs = paths;
+  task->src_count = count;
+  snprintf(task->src, sizeof(task->src), "%s%s", paths[0], count > 1 ? " ..." : "");
+  return submit_task(conn, task, form_flag(body, body_size, "queue"));
+}
+
+static enum MHD_Result
+api_compress(struct MHD_Connection *conn, const char *body, size_t body_size) {
+  char *paths_raw = body_form_value(body, body_size, "paths");
+  char *dst = fs_path_value(body_form_value(body, body_size, "dst"));
+  char *name = body_form_value(body, body_size, "name");
+  char *format = body_form_value(body, body_size, "format");
+  char **paths = NULL;
+  size_t count = 0;
+  char target[PATH_MAX];
+  file_task_t *task = NULL;
+  enum MHD_Result ret;
+  struct stat st;
+  int pack_format;
+
+  if(name) trim_whitespace(name);
+  pack_format = format && !strcmp(format, "zip") ? PACK_FORMAT_ZIP :
+                format && !strcmp(format, "tar") ? PACK_FORMAT_TAR : -1;
+  if(!paths_raw || !dst || !name || !name[0] || pack_format < 0 ||
+     strchr(name, '/') || !strcmp(name, ".") || !strcmp(name, "..") ||
+     parse_paths(paths_raw, &paths, &count) || !count ||
+     path_join(target, sizeof(target), dst, name)) {
+    ret = send_json_error(conn, MHD_HTTP_BAD_REQUEST, "invalid path");
+    goto done;
+  }
+  if(stat(dst, &st) || !S_ISDIR(st.st_mode)) {
+    ret = send_json_error_detail(conn, MHD_HTTP_CONFLICT, "destination is not a directory",
+                                 "destination_must_be_directory", dst);
+    goto done;
+  }
+  if(!lstat(target, &st)) {
+    ret = send_json_error_detail(conn, MHD_HTTP_CONFLICT, "destination exists",
+                                 "destination_exists", target);
+    goto done;
+  }
+  for(size_t i = 0; i < count; i++) {
+    size_t length = strlen(paths[i]);
+    if(lstat(paths[i], &st)) {
+      ret = send_json_error_detail(conn, MHD_HTTP_NOT_FOUND, "file not found",
+                                   "file_not_found", paths[i]);
+      goto done;
+    }
+    /* The archive must not be written inside a folder it is packing. */
+    if(S_ISDIR(st.st_mode) && !strncmp(paths[i], target, length) &&
+       (target[length] == '/' || (length && paths[i][length - 1] == '/'))) {
+      ret = send_json_error(conn, MHD_HTTP_CONFLICT, "destination is inside source directory");
+      goto done;
+    }
+  }
+  if(!(task = calloc(1, sizeof(*task)))) {
+    ret = send_json_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "out of memory");
+    goto done;
+  }
+  task->op = TASK_COMPRESS;
+  task->pack_format = pack_format;
+  task->srcs = paths;
+  task->src_count = count;
+  snprintf(task->src, sizeof(task->src), "%s%s", paths[0], count > 1 ? " ..." : "");
+  snprintf(task->dst, sizeof(task->dst), "%s", target);
+  paths = NULL;
+  count = 0;
+  ret = submit_task(conn, task, form_flag(body, body_size, "queue"));
+done:
+  free(paths_raw);
+  free(dst);
+  free(name);
+  free(format);
+  free_paths(paths, count);
+  return ret;
+}
+
 enum MHD_Result
 filemgr_api_request(struct MHD_Connection *conn, const char *url,
                     const char *method, const char *body, size_t body_size) {
   if(!strcmp(url, "/api/list")) return api_list(conn);
   if(!strcmp(url, "/api/tasks")) return api_tasks(conn);
+  if(!strcmp(url, "/api/search")) return api_search(conn);
+  if(!strcmp(url, "/api/clipboard")) return api_clipboard(conn, method, body, body_size);
+  if(!strcmp(url, "/api/task-result")) return api_task_result(conn);
+  if(!strncmp(url, "/api/queue/", strlen("/api/queue/"))) return api_queue(conn, url, method);
+  if(!strcmp(url, "/api/size") || !strcmp(url, "/api/checksum") ||
+     !strcmp(url, "/api/compress")) {
+    if(strcmp(method, MHD_HTTP_METHOD_POST)) {
+      return send_json_error(conn, MHD_HTTP_METHOD_NOT_ALLOWED, "invalid method");
+    }
+    if(!strcmp(url, "/api/size")) return api_size(conn, body, body_size);
+    if(!strcmp(url, "/api/checksum")) return api_checksum(conn, body, body_size);
+    return api_compress(conn, body, body_size);
+  }
   if(!strcmp(url, "/api/space")) return api_space(conn);
   if(!strcmp(url, "/api/smb/shares")) {
     return strcmp(method, MHD_HTTP_METHOD_POST) ?

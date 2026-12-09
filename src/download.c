@@ -590,11 +590,6 @@ create_download_task_response(struct MHD_Connection *conn, char **paths,
 
   pthread_mutex_lock(&g_tasks_lock);
   remove_finished_tasks_locked();
-  if(has_active_task_locked()) {
-    pthread_mutex_unlock(&g_tasks_lock);
-    return download_task_request_error(conn, task, paths, count,
-                                       MHD_HTTP_CONFLICT, "another task is running");
-  }
   task->id = g_next_task_id++;
   task->next = g_tasks;
   g_tasks = task;

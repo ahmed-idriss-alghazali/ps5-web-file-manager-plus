@@ -173,7 +173,6 @@ file_response_open(struct MHD_Connection *conn, const char *path, int fd,
 
 enum MHD_Result
 filemgr_fs_request(struct MHD_Connection *conn) {
-  if(has_active_task()) return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
   char *path = fs_path_value(query_value(conn, "path"));
   enum MHD_Result ret = path ? file_response_open(conn, path, open(path, O_RDONLY), NULL) :
     send_json_error(conn, MHD_HTTP_NOT_FOUND, "file not found");

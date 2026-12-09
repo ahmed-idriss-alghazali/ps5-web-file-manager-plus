@@ -32,10 +32,10 @@ api_list(struct MHD_Connection *conn) {
   struct stat st;
   strbuf_t b = {0};
   int first = 1;
+  char *icons_text = query_value(conn, "icons");
+  int icons = icons_text && !strcmp(icons_text, "1");
 
-  if(has_active_task()) {
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
-  }
+  free(icons_text);
 
   if(!path) {
     path = strdup("/");
@@ -74,9 +74,20 @@ api_list(struct MHD_Connection *conn) {
     json_escape(&b, name);
     strbuf_append(&b, ",\"path\":");
     json_escape(&b, child);
-    strbuf_printf(&b, ",\"type\":\"%c\",\"mode\":%u,\"size\":%lld,\"mtime\":%lld}",
+    strbuf_printf(&b, ",\"type\":\"%c\",\"mode\":%u,\"size\":%lld,\"mtime\":%lld",
                   mode_type(&st), (unsigned int)(st.st_mode & 07777),
                   (long long)st.st_size, (long long)st.st_mtime);
+    /* Grid view: game dump folders carry their own cover in sce_sys.
+       Remote and NTFS listings skip the extra lookup per folder. */
+    if(icons && S_ISDIR(st.st_mode) && !wfm_path_virtual(child)) {
+      char icon[PATH_MAX];
+      struct stat icon_st;
+      if(!path_join(icon, sizeof(icon), child, "sce_sys/icon0.png") &&
+         !stat(icon, &icon_st) && S_ISREG(icon_st.st_mode)) {
+        strbuf_append(&b, ",\"icon\":true");
+      }
+    }
+    strbuf_append(&b, "}");
   }
 
   if(wfm_dir_error(dir)) {

@@ -2,7 +2,12 @@ let cwd = "/";
 let entries = [];
 let selected = new Set();
 let focusedPath = null;
-let trackedTask = null;
+let trackedTask = null; /* Most recently started task (for follow-up fields). */
+const trackedTasks = new Map(); /* Every task this page started, by id. */
+let trackVersion = 0;
+let dockActiveCount = 0;
+let lastActiveTaskCount = 0;
+const renderedTaskIds = new Set();
 let busy = false;
 let clipboard = null;
 let pendingOverlayText = "";
@@ -38,17 +43,18 @@ let uploadXhr = null;
 let uploadTerminalAbort = false;
 let L = {};
 
-const APP_VERSION = "v1.16";
+const APP_VERSION = "v1.17";
 // Keep the existing storage prefix so saved passwords remain readable.
 const REMOTE_PASSWORD_KEY = "ps5-web-file-mgr:smb-password:";
 const remotePasswords = {};
 const remoteReady = {};
 
 const LAST_PATH_KEY = "ps5-web-file-mgr:last-path";
+const LANG_KEY = "ps5-web-file-mgr:lang";
 const SORT_KEY = "ps5-web-file-mgr:list-sort";
 const ARCHIVE_PASSWORD_KEY = "ps5-web-file-mgr:archive-password";
 const LOADING_DISPLAY_DELAY = 250;
-const TASK_OVERLAY_DISPLAY_DELAY = 1200;
+const TASK_OVERLAY_DISPLAY_DELAY = 350;
 const SELECT_ALL_LOADING_THRESHOLD = 1000;
 const EXTRACT_NAME_LIMIT = 48;
 const ARCHIVE_FILE_RE = /\.(7z|001|zip|zipx|rar|arj|bz2|bzip2|tbz2?|cab|gz|gzip|tgz|tpz|lzh|lha|tar|xz|txz|z|taz|zst|tzst|xar|xip|cpio|lzma|pmd)$/i;
@@ -158,20 +164,24 @@ const permissionChecks = [
 ];
 
 function chooseLanguage() {
+  let saved = "";
+  try { saved = localStorage.getItem(LANG_KEY) || ""; } catch (err) {}
+  if (saved === "en" || saved === "zh" || saved === "ar") return saved;
   const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
   const lang = String(langs[0] || "").toLowerCase();
-  return lang.indexOf("zh") === 0 ? "zh" : "en";
+  return lang.indexOf("zh") === 0 ? "zh" : lang.indexOf("ar") === 0 ? "ar" : "en";
 }
 
 function loadLanguage() {
   return new Promise(resolve => {
     const lang = chooseLanguage();
-    initLoadingEl.textContent = lang === "zh" ? "加载中..." : "Loading...";
+    initLoadingEl.textContent = lang === "zh" ? "加载中..." : lang === "ar" ? "جارٍ التحميل..." : "Loading...";
     const script = document.createElement("script");
     script.src = "/lang-" + lang + ".js";
     script.onload = () => {
       L = window.WFM_LANG || {};
-      document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+      document.documentElement.lang = lang === "zh" ? "zh-CN" : lang;
+      document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
       resolve();
     };
     script.onerror = () => {
@@ -232,6 +242,7 @@ function applyStaticText() {
   parentBtn.setAttribute("aria-label", t("parent"));
   versionEl.textContent = APP_VERSION;
   updateNameFilterButton();
+  featuresApplyStaticText();
 }
 
 function nextPaint() {
@@ -437,6 +448,7 @@ function renderAddressPath() {
   const path = displayPath(cwd);
   pathEl.title = path;
   renderEndOfPath(pathEl, path);
+  renderBreadcrumb();
 }
 
 async function fetchText(path, params) {
@@ -504,11 +516,11 @@ function taskElapsed(task) {
 }
 
 function opLabel(op) {
-  return { copy: t("copy"), move: t("move"), delete: t("delete"), chmod: t("permissionsTitle"), download: t("download"), upload: t("upload"), extract: t("extract"), pkg_install: t("installPackage") }[op] || op;
+  return { copy: t("copy"), move: t("move"), delete: t("delete"), chmod: t("permissionsTitle"), download: t("download"), upload: t("upload"), extract: t("extract"), pkg_install: t("installPackage"), checksum: t("checksum"), compress: t("compress") }[op] || op;
 }
 
 function taskOpLabel(op) {
-  return { copy: t("copying"), move: t("moving"), delete: t("deleting"), chmod: t("changingPermissions"), download: t("downloading"), upload: t("uploading"), extract: t("extracting"), pkg_install: t("installPackage") }[op] || op;
+  return { copy: t("copying"), move: t("moving"), delete: t("deleting"), chmod: t("changingPermissions"), download: t("downloading"), upload: t("uploading"), extract: t("extracting"), pkg_install: t("installPackage"), checksum: t("checksumming"), compress: t("compressing") }[op] || op;
 }
 
 function isPlayStationBrowser() {
@@ -532,25 +544,43 @@ function trackTask(id, op, fromClipboard, clearClipboardOnDone) {
     cancelRequested: false,
     state: "queued"
   };
+  trackedTasks.set(id, trackedTask);
+  trackVersion++;
+  return trackedTask;
+}
+
+function trackedFor(id) {
+  return trackedTasks.get(id) || null;
+}
+
+function trackingOp(op) {
+  for (const tracked of trackedTasks.values()) {
+    if (tracked.op === op) return true;
+  }
+  return false;
 }
 
 function requestTaskCancel(id) {
-  if (trackedTask && trackedTask.id === id) {
-    trackedTask.cancelRequested = true;
-    if (trackedTask.op === "download") downloadQueue = [];
+  const tracked = trackedFor(id);
+  if (tracked) {
+    tracked.cancelRequested = true;
+    if (tracked.op === "download") downloadQueue = [];
   }
 }
 
-function clearTrackedTask() {
-  if (trackedTask && trackedTask.op === "download" && downloadFrame) {
+function clearTrackedTask(id) {
+  const tracked = id === undefined ? trackedTask : trackedFor(id);
+  if (!tracked) return;
+  if (tracked.op === "download" && downloadFrame) {
     downloadFrame.parentNode.removeChild(downloadFrame);
     downloadFrame = null;
   }
-  if (trackedTask && trackedTask.op === "upload" && uploadXhr) {
+  if (tracked.op === "upload" && uploadXhr) {
     uploadTerminalAbort = true;
     uploadXhr.abort();
   }
-  trackedTask = null;
+  trackedTasks.delete(tracked.id);
+  if (trackedTask === tracked) trackedTask = null;
 }
 
 function clearClipboardAfterPaste() {
@@ -566,13 +596,20 @@ function taskFailureMessage(task) {
 }
 
 function handleTerminalTask(task) {
+  const tracked = trackedFor(task.id);
+  if (task.op === "checksum" && task.state === "done" && tracked) {
+    clearTrackedTask(task.id);
+    setStatus(t("actionDone", { label: opLabel(task.op) }));
+    showChecksumResult(task);
+    return false;
+  }
   if (task.op === "extract" && task.state === "failed" &&
-      task.error_code === "archive_overwrite_required" && trackedTask &&
-      trackedTask.id === task.id && trackedTask.extractRequest) {
-    const request = trackedTask.extractRequest;
-    const password = trackedTask.extractPassword;
-    const passwordPrompted = trackedTask.extractPasswordPrompted;
-    clearTrackedTask();
+      task.error_code === "archive_overwrite_required" && tracked &&
+      tracked.extractRequest) {
+    const request = tracked.extractRequest;
+    const password = tracked.extractPassword;
+    const passwordPrompted = tracked.extractPasswordPrompted;
+    clearTrackedTask(task.id);
     if (confirm(t("extractOverwriteConfirm", {
       names: task.error || ""
     }))) {
@@ -582,12 +619,11 @@ function handleTerminalTask(task) {
     return false;
   }
   if (task.op === "extract" && task.state === "failed" &&
-      task.error_code === "archive_password_required" && trackedTask &&
-      trackedTask.id === task.id && trackedTask.extractRequest &&
-      !trackedTask.extractPasswordPrompted) {
-    const request = trackedTask.extractRequest;
-    const overwrite = trackedTask.extractOverwrite;
-    clearTrackedTask();
+      task.error_code === "archive_password_required" && tracked &&
+      tracked.extractRequest && !tracked.extractPasswordPrompted) {
+    const request = tracked.extractRequest;
+    const overwrite = tracked.extractOverwrite;
+    clearTrackedTask(task.id);
     const password = prompt(t("archivePasswordPrompt"),
       readSavedArchivePassword());
     if (password !== null && password.length) {
@@ -607,7 +643,7 @@ function handleTerminalTask(task) {
   }
   if (task.state === "failed") {
     if (task.op === "download") downloadQueue = [];
-    clearTrackedTask();
+    clearTrackedTask(task.id);
     const message = taskFailureMessage(task);
     setStatus(message);
     alert(message);
@@ -615,14 +651,13 @@ function handleTerminalTask(task) {
   }
   if (task.state === "canceled") {
     if (task.op === "download") downloadQueue = [];
-    clearTrackedTask();
+    clearTrackedTask(task.id);
     setStatus(t("taskCanceled", { label: opLabel(task.op) }));
     return false;
   }
   if (task.state === "done") {
-    if (trackedTask && trackedTask.id === task.id &&
-        (trackedTask.fromClipboard || trackedTask.clearClipboardOnDone)) clearClipboardAfterPaste();
-    clearTrackedTask();
+    if (tracked && (tracked.fromClipboard || tracked.clearClipboardOnDone)) clearClipboardAfterPaste();
+    clearTrackedTask(task.id);
     setStatus(t("actionDone", { label: opLabel(task.op) }));
   }
   return false;
@@ -649,21 +684,20 @@ function backgroundInteractionLocked() {
     contentEl.classList.contains("loading"));
 }
 
+/* The transfers panel sits in a corner; the page stays usable under it. */
 function showTaskOverlay() {
-  setBusy(true);
   if (!overlayEl.hidden || taskOverlayTimer) return;
   taskOverlayTimer = setTimeout(() => {
     taskOverlayTimer = 0;
-    overlayEl.hidden = false;
-    updateButtons();
+    if (dockActiveCount || pendingOverlayText) overlayEl.hidden = false;
   }, TASK_OVERLAY_DISPLAY_DELAY);
 }
 
 function hideTaskOverlay() {
+  if (dockActiveCount || pendingOverlayText) return;
   clearTimeout(taskOverlayTimer);
   taskOverlayTimer = 0;
   overlayEl.hidden = true;
-  document.querySelector(".shell").classList.toggle("modal-open", modalBackgroundLocked);
 }
 
 function showActionFailed(label, error) {
@@ -751,11 +785,11 @@ function seedHistoryPath(path) {
 
 function historyBlocked() {
   return Boolean(busy || loadingPath || pendingAbortController ||
-    pendingOverlayText || taskOverlayTimer || !overlayEl.hidden || !smbManagerOverlayEl.hidden ||
+    !smbManagerOverlayEl.hidden ||
     !contentLoadingEl.hidden || contentEl.classList.contains("loading") ||
     !textEditorOverlayEl.hidden || !imagePreviewOverlayEl.hidden ||
     !pkgInfoOverlayEl.hidden || !permissionOverlayEl.hidden ||
-    !extractOverlayEl.hidden || !aboutOverlayEl.hidden);
+    !extractOverlayEl.hidden || !aboutOverlayEl.hidden || featureOverlayOpen());
 }
 
 function savePath(path) {
@@ -835,6 +869,8 @@ async function refreshSpaces(rescan) {
     const data = await api("/api/space", rescan ? { path, rescan: "1" } : { path });
     if (path !== cwd) return;
     const spaces = data.spaces || [];
+    lastSpaces = spaces;
+    renderSideSpaces();
     const previousConnections = remoteConnections;
     storagePaths = spaces.filter(item => item.custom || isRemotePath(item.path));
     remoteConnections = storagePaths.filter(item => isRemotePath(item.path));
@@ -1323,7 +1359,7 @@ function pathIsSameOrChild(parent, child) {
 
 function isEditableText(item) {
   return item.type === "-" &&
-    /\.(txt|json|xml|ini|cfg|conf|md|log|lua|js|css|html?|c|h|cpp|hpp|sh|csv|ya?ml|shn)$/i.test(item.name);
+    /\.(txt|json|xml|ini|cfg|conf|md|log|lua|js|css|html?|c|h|cpp|hpp|sh|csv|ya?ml|shn|md5|sha256)$/i.test(item.name);
 }
 
 function isPreviewableImage(item) {
@@ -1367,6 +1403,9 @@ function itemTypeLabel(item) {
   if (isElfFile(item)) return "ELF";
   if (isSupportedArchive(item)) return t("archiveFile");
   if (isPreviewableImage(item)) return t("image");
+  if (isVideoFile(item)) return t("video");
+  if (isAudioFile(item)) return t("audio");
+  if (fileKindLabel(item)) return fileKindLabel(item);
   if (isEditableText(item)) return t("textFile");
   return t("file");
 }
@@ -1388,7 +1427,7 @@ async function queuePkgInstall(items) {
     showActionFailed(t("installPackage"), err.message);
   } finally {
     localActionBusy = false;
-    if (overlayEl.hidden && !taskOverlayTimer) setBusy(false);
+    setBusy(false);
   }
 }
 
@@ -1455,7 +1494,7 @@ async function openPkgInfo(item) {
   pkgInfoItem = item;
   setModalBackgroundLocked(true);
   pkgInfoFieldsEl.innerHTML = "";
-  pkgInfoImageEl.src = "/icon-pkg.png";
+  pkgInfoImageEl.src = "/icon-pkg.svg";
   pkgInfoInstallBtn.disabled = true;
   setStatus(t("pkgInfoLoading"));
   try {
@@ -1511,7 +1550,7 @@ function closePkgInfo() {
   pkgInfoItem = null;
   pkgInfoTitleEl.textContent = t("pkgInfoTitle");
   pkgInfoFieldsEl.innerHTML = "";
-  pkgInfoImageEl.src = "/icon-pkg.png";
+  pkgInfoImageEl.src = "/icon-pkg.svg";
   pkgInfoInstallBtn.disabled = true;
   setModalBackgroundLocked(false);
 }
@@ -1687,7 +1726,12 @@ async function startExtractRequest(request, password, overwrite, passwordPrompte
   setStatus(t("extractStarting"));
   taskRefreshPath = cwd;
   try {
-    const data = await apiForm("/api/extract", payload);
+    const data = await apiForm("/api/extract", Object.assign(payload, queueFields()));
+    if (queuedResult(data, t("extract"))) {
+      clearSelection();
+      setBusy(false);
+      return;
+    }
     trackTask(data.task_id, "extract", false);
     trackedTask.extractRequest = request;
     trackedTask.extractPassword = password;
@@ -1734,10 +1778,15 @@ async function applyPermissionMode() {
     const data = await apiForm("/api/chmod", {
       paths: items.map(item => item.path).join("\n"),
       mode,
-      recursive: items.some(item => item.type === "d") && permissionRecursiveEl.checked ? "1" : "0"
+      recursive: items.some(item => item.type === "d") && permissionRecursiveEl.checked ? "1" : "0",
+      queue: queueMode ? "1" : "0"
     });
     setPermissionBusy(false);
     closePermissionDialog();
+    if (queuedResult(data, t("permissionsTitle"))) {
+      clearSelection();
+      return;
+    }
     setBusy(true);
     trackTask(data.task_id, "chmod", false);
     clearSelection(false);
@@ -1949,8 +1998,8 @@ function compareEntries(a, b) {
   let result = 0;
   if (sortKey === "name") result = compareText(displayName(a), displayName(b));
   else if (sortKey === "type") result = compareText(itemTypeLabel(a), itemTypeLabel(b));
-  else if (sortKey === "size") result = (a.type === "d" ? 0 : Number(a.size || 0)) -
-    (b.type === "d" ? 0 : Number(b.size || 0));
+  else if (sortKey === "size") result = (a.type === "d" ? Number(a.dirSize || 0) : Number(a.size || 0)) -
+    (b.type === "d" ? Number(b.dirSize || 0) : Number(b.size || 0));
   else if (sortKey === "mtime") result = Number(a.mtime || 0) - Number(b.mtime || 0);
   else if (sortKey === "mode") result = Number(a.mode || 0) - Number(b.mode || 0);
 
@@ -2053,7 +2102,7 @@ function updateButtons() {
   const shell = document.querySelector(".shell");
   shell.classList.toggle("interaction-locked", locked);
   shell.classList.toggle("quiet-loading", Boolean(loadingPath && contentLoadingEl.hidden && !busy && !modalBackgroundLocked));
-  shell.classList.toggle("modal-open", modalBackgroundLocked || !overlayEl.hidden);
+  shell.classList.toggle("modal-open", modalBackgroundLocked);
   versionEl.disabled = locked;
   manageSmbBtn.disabled = spaceNavigationLocked();
   smbManagerAddBtn.disabled = smbManagerBusy();
@@ -2094,6 +2143,7 @@ function updateButtons() {
   renderInstallPkgButton(items, locked);
   renderExtractButton(items, locked);
   renderClipboard();
+  featuresUpdateButtons(items, locked);
 }
 
 function updateSortHeaders() {
@@ -2247,7 +2297,7 @@ function fillRowTools(row) {
     button.title = t(op);
     button.setAttribute("aria-label", button.title + ": " + name);
     const icon = document.createElement("img");
-    icon.src = "/icon-" + op + ".png";
+    icon.src = "/icon-" + op + ".svg";
     icon.alt = "";
     button.appendChild(icon);
     tools.appendChild(button);
@@ -2268,6 +2318,7 @@ function runRowAction(item, action) {
 
 function render() {
   hoveredRow = null;
+  beginIconPass();
   const visible = visibleEntries();
   const fragment = document.createDocumentFragment();
 
@@ -2300,15 +2351,11 @@ function render() {
     nameBtn.title = displayPath(item.path);
     const iconImg = document.createElement("img");
     iconImg.className = "icon" + (isSpecialDirectory(item) ? " special-folder-icon" : "");
-    iconImg.src = item.type === "d" ? "/icon-folder.png" :
-      isPkgPackage(item) ? "/icon-pkg.png" :
-      isElfFile(item) ? "/icon-elf.png" :
-      isSupportedArchive(item) ? "/icon-archive.png" :
-      isPreviewableImage(item) ? "/icon-image.png" :
-      isEditableText(item) ? "/icon-file.png" : "/icon-generic.png";
+    decorateIcon(iconImg, item);
     iconImg.alt = "";
     nameBtn.appendChild(iconImg);
     nameBtn.appendChild(nameText);
+    if (searchState) appendSearchLocation(nameBtn, nameText, item);
     const nameCell = document.createElement("div");
     nameCell.className = "file-name-cell";
     nameCell.appendChild(nameBtn);
@@ -2341,7 +2388,7 @@ function render() {
       selectTd,
       nameTd,
       classCell("type-col", itemTypeLabel(item)),
-      classCell("size-col", formatSize(item.size, item.type)),
+      sizeCell(item),
       classCell("time-col", formatTime(item.mtime)),
       modeTd
     );
@@ -2399,7 +2446,7 @@ async function load(path, scrollTop, force, alertOnError, historyMode, rescan) {
   try {
     let data;
     try {
-      data = await api("/api/list", { path });
+      data = await api("/api/list", viewMode === "grid" ? { path, icons: "1" } : { path });
     } finally {
       // The capacity request keeps navigation locked without covering the list.
       hideContentLoading();
@@ -2409,6 +2456,8 @@ async function load(path, scrollTop, force, alertOnError, historyMode, rescan) {
       updateNameFilterButton();
     }
     cwd = data.path;
+    searchState = null;
+    renderSearchBanner();
     renderAddressPath();
     savePath(cwd);
     if (historyMode === "seed") seedHistoryPath(cwd);
@@ -2419,6 +2468,8 @@ async function load(path, scrollTop, force, alertOnError, historyMode, rescan) {
     selected.clear();
     focusedPath = null;
     render();
+    animateListEnter();
+    startFolderSizes();
     if (shouldScrollTop) resetScrollTop();
     storageRemoved = await refreshSpaces(rescan);
     setStatus(t("totalItems", { count: entries.length }));
@@ -2447,6 +2498,11 @@ async function runAction(label, fn, options) {
     setBusy(true);
     setStatus(t("actionBusy", { label }));
     const data = await fn();
+    if (queuedResult(data, label)) {
+      setBusy(false);
+      clearSelection();
+      return;
+    }
     setStatus(t("taskCreated", { label }));
     trackTask(data.task_id, "delete", false, options && options.clearClipboardOnDone);
     clearSelection(false);
@@ -2499,14 +2555,14 @@ function pathsTouchClipboard(paths) {
   return false;
 }
 
-function validatePasteTarget() {
-  const byName = new Map(entries.map(item => [item.name, item]));
+function validateTransferTarget(op, items, targetDir, targetEntries) {
+  const byName = new Map(targetEntries.map(item => [item.name, item]));
   const sameTargets = [];
   const sameFiles = [];
   const sameDirs = [];
 
-  for (const item of clipboard.items) {
-    const targetPath = pathJoin(cwd, item.name);
+  for (const item of items) {
+    const targetPath = pathJoin(targetDir, item.name);
     const existing = byName.get(item.name);
     if (item.path === targetPath) {
       sameTargets.push(item.name);
@@ -2526,7 +2582,7 @@ function validatePasteTarget() {
         message: t("removeConflictFirst", {
           existingType: itemTypeLabel(existing),
           name: item.name,
-          label: clipboard.op === "move" ? t("move") : t("copy"),
+          label: op === "move" ? t("move") : t("copy"),
           sourceType: itemTypeLabel(item)
         })
       };
@@ -2538,7 +2594,7 @@ function validatePasteTarget() {
     return {
       ok: false,
       message: t("sameSourceTarget", {
-        label: clipboard.op === "move" ? t("move") : t("copy"),
+        label: op === "move" ? t("move") : t("copy"),
         name: conflictText(sameTargets)
       })
     };
@@ -2554,9 +2610,8 @@ function conflictText(names) {
 }
 
 function renderPendingOverlay(text, label) {
-  tasksEl.innerHTML = "";
   const div = document.createElement("div");
-  div.className = "task running";
+  div.className = "task running task-pending";
 
   const head = document.createElement("div");
   head.className = "task-head has-amount";
@@ -2573,7 +2628,7 @@ function renderPendingOverlay(text, label) {
   current.textContent = displayPath(text);
 
   const progress = document.createElement("div");
-  progress.className = "progress";
+  progress.className = "progress indeterminate";
   const progressText = document.createElement("div");
   progressText.className = "progress-text";
   progressText.textContent = t("checking");
@@ -2593,13 +2648,13 @@ function renderPendingOverlay(text, label) {
   });
 
   appendChildren(div, head, current, progress, cancel);
-  tasksEl.appendChild(div);
+  tasksEl.insertBefore(div, tasksEl.firstChild);
 }
 
 function showPendingOverlay(text, label) {
   pendingOverlayText = text;
   pendingOverlayLabel = label || "";
-  renderPendingOverlay(text, pendingOverlayLabel);
+  renderTasks(lastTasks);
   showTaskOverlay();
 }
 
@@ -2628,10 +2683,13 @@ function renderTaskPath(element, path) {
 }
 
 async function actionPaste() {
-  if (busy || loadingPath || !clipboard || clipboard.items.length === 0) return;
-  const op = clipboard.op;
-  const label = clipboard.op === "move" ? t("move") : t("copy");
-  const check = validatePasteTarget();
+  if (busy || loadingPath || !clipboard || clipboard.items.length === 0 || searchState) return;
+  await startTransfer(clipboard.op, clipboard.items, cwd, entries, true);
+}
+
+async function startTransfer(op, items, targetDir, targetEntries, fromClipboard) {
+  const label = op === "move" ? t("move") : t("copy");
+  const check = validateTransferTarget(op, items, targetDir, targetEntries);
   if (!check.ok) {
     alert(check.message);
     setStatus(check.message);
@@ -2654,17 +2712,24 @@ async function actionPaste() {
     setBusy(true);
     setStatus(t("preparingStatus", { label }));
     await nextPaint();
-    const payload = {
-      paths: clipboard.items.map(item => item.path).join("\n"),
-      dst: cwd,
+    const payload = Object.assign({
+      paths: items.map(item => item.path).join("\n"),
+      dst: targetDir,
       overwrite: hasFileConflicts || hasDirConflicts ? "1" : "0"
-    };
+    }, queueFields());
     const data = await apiForm("/api/" + op, payload, { signal: pendingAbortController.signal });
     pendingAbortController = null;
     pendingOverlayText = "";
     pendingOverlayLabel = "";
+    if (queuedResult(data, label)) {
+      hideTaskOverlay();
+      if (fromClipboard) clearClipboardAfterPaste();
+      clearSelection();
+      setBusy(false);
+      return;
+    }
     setStatus(t("taskCreated", { label }));
-    trackTask(data.task_id, op, true);
+    trackTask(data.task_id, op, fromClipboard);
     clearSelection(false);
     await pollTasks();
   } catch (err) {
@@ -2681,25 +2746,26 @@ async function actionPaste() {
 }
 
 function renderTasks(tasks) {
-  const fileTasks = tasks.filter(task => task.op !== "pkg_install");
-  const active = fileTasks.find(task => task.state === "queued" || task.state === "running");
-  if (!active && pendingOverlayText) {
-    renderPendingOverlay(pendingOverlayText, pendingOverlayLabel);
-    showTaskOverlay();
-    return;
-  }
-
+  const active = (tasks || []).filter(task => task.op !== "pkg_install" && !task.held &&
+    (task.state === "queued" || task.state === "running"))
+    .sort((a, b) => Number(a.id) - Number(b.id));
+  dockActiveCount = active.length;
   tasksEl.innerHTML = "";
-  const hasActive = Boolean(active);
-  if (hasActive) showTaskOverlay();
-  else {
-    hideTaskOverlay();
-    if (!localActionBusy) setBusy(false);
+  for (const task of active) tasksEl.appendChild(renderTaskCard(task));
+  if (pendingOverlayText) renderPendingOverlay(pendingOverlayText, pendingOverlayLabel);
+  appendQueueStatus(tasksEl);
+  renderDockHeader(active);
+  if (active.length || pendingOverlayText) showTaskOverlay();
+  else hideTaskOverlay();
+  // Running tasks no longer lock the page; only short local actions do.
+  if (!localActionBusy && !pendingOverlayText) setBusy(false);
+  for (const card of tasksEl.querySelectorAll(".task[data-task-id]")) {
+    const current = card.querySelector(".task-current:not(.task-current-plain)");
+    if (current) renderTaskPath(current, current.dataset.path);
   }
+}
 
-  if (!hasActive) return;
-
-  const task = active;
+function renderTaskCard(task) {
   const total = Number(task.total || 0);
   const done = Number(task.done || 0);
   const speed = Number(task.speed || 0);
@@ -2707,62 +2773,38 @@ function renderTasks(tasks) {
   const isDownload = task.op === "download";
   const isChmod = task.op === "chmod";
   const isExtract = task.op === "extract";
-  const isPreparing = (task.op === "copy" || task.op === "move" ||
+  const isWaiting = Boolean(task.waiting);
+  const isPreparing = !isWaiting && (task.op === "copy" || task.op === "move" ||
+    task.op === "checksum" || task.op === "compress" ||
     isChmod || isExtract) && task.state === "running" && done === 0;
   const isFinishing = !isDelete && !isDownload && !isExtract &&
     task.state === "running" && total > 0 && done >= total;
   let pct = total > 0 ? Math.min(100, Math.floor(done * 100 / total)) : 0;
   if (!isDownload && task.state === "running" && pct >= 100) pct = 99;
   const div = document.createElement("div");
-  div.className = "task " + task.state;
+  div.className = "task " + (isWaiting ? "waiting" : task.state);
+  if (!renderedTaskIds.has(task.id)) {
+    renderedTaskIds.add(task.id);
+    div.classList.add("task-new");
+  }
+  div.dataset.taskId = task.id;
 
   const head = document.createElement("div");
   head.className = "task-head";
   const name = document.createElement("div");
   name.className = "task-name";
   renderTaskName(name, task);
-  head.appendChild(name);
-  const elapsed = document.createElement("div");
-  elapsed.className = "task-elapsed";
-  elapsed.textContent = t("elapsedLabel") + ": " + taskElapsed(task);
-  head.appendChild(elapsed);
-
-  const current = document.createElement("div");
-  current.className = "task-current";
-  if (task.error) {
-    current.className += " task-current-plain";
-    current.textContent = task.error;
-  }
-  else current.textContent = displayPath(task.current || task.src);
-
-  const meta = document.createElement("div");
-  meta.className = "task-meta";
-  const speedItem = document.createElement("div");
-  speedItem.textContent = t("speedLabel") + ": " + (isChmod ?
-    t("itemsPerSecond", { count: Math.round(speed) }) : formatSpeed(speed));
-  const progressItem = document.createElement("div");
-  progressItem.textContent = t("progressLabel") + ": " + (isChmod ?
-    t("permissionProgress", { done, total }) : formatSize(done) + " / " + formatSize(total));
-  const etaItem = document.createElement("div");
-  etaItem.textContent = t("etaLabel") + ": " + averageEta(task, done, total);
-  appendChildren(meta, speedItem, progressItem, etaItem);
-
-  const progress = document.createElement("div");
-  progress.className = "progress";
-  const bar = document.createElement("div");
-  bar.className = "progress-bar";
-  bar.style.width = isDelete ? "0" : pct + "%";
-  const progressText = document.createElement("div");
-  progressText.className = "progress-text";
-  progressText.textContent = isDownload ? (total ? pct + "%" : t("preparing")) :
-    isPreparing ? t("preparing") : isFinishing ? t("finishing") :
-    total ? pct + "%" : stateLabel(task.state);
-  appendChildren(progress, bar, progressText);
-
+  const amount = document.createElement("div");
+  amount.className = "task-amount";
+  amount.textContent = isWaiting ? t("waitingSlot") : isPreparing ? t("preparing") :
+    isFinishing ? t("finishing") : total ? pct + "%" : stateLabel(task.state);
   const cancel = document.createElement("button");
-  cancel.className = "danger";
-  cancel.textContent = task.cancel_requested ? t("canceling") : t("cancel");
+  cancel.type = "button";
+  cancel.className = "task-cancel icon-only";
+  cancel.title = task.cancel_requested ? t("canceling") : t("cancel");
+  cancel.setAttribute("aria-label", cancel.title + ": " + taskSubject(task));
   cancel.disabled = task.cancel_requested;
+  cancel.innerHTML = '<svg class="i"><use href="#i-close"/></svg>';
   bindPress(cancel, () => {
     if (confirm(t("cancelTaskConfirm", { label: opLabel(task.op) }))) {
       requestTaskCancel(task.id);
@@ -2773,53 +2815,88 @@ function renderTasks(tasks) {
           .catch(() => {})
           .then(pollTasks);
       }).catch(err => {
-        if (trackedTask && trackedTask.id === task.id) trackedTask.cancelRequested = false;
+        const tracked = trackedFor(task.id);
+        if (tracked) tracked.cancelRequested = false;
         setStatus(t("cancelFailed", { error: err.message }));
       });
     }
   });
+  appendChildren(head, name, amount, cancel);
 
-  if (isDelete) appendChildren(div, head, current, cancel);
-  else if (total && !isFinishing) appendChildren(div, head, current, meta, progress, cancel);
-  else appendChildren(div, head, current, progress, cancel);
-  tasksEl.appendChild(div);
-  if (!task.error) renderTaskPath(current, task.current || task.src);
+  const current = document.createElement("div");
+  current.className = "task-current";
+  if (task.error) {
+    current.className += " task-current-plain";
+    current.textContent = task.error;
+  } else if (isWaiting) {
+    current.className += " task-current-plain task-wait-reason";
+    current.textContent = t(task.wait_reason === "conflict" ? "waitingConflict" : "waitingForSlot");
+  } else {
+    current.dataset.path = task.current && task.current !== "preparing" ? task.current : task.src;
+    current.textContent = displayPath(current.dataset.path);
+  }
+
+  const progress = document.createElement("div");
+  progress.className = "progress";
+  const bar = document.createElement("div");
+  bar.className = "progress-bar";
+  smoothBar(bar, task.id, isDelete || isWaiting ? 0 : pct);
+  if (isPreparing || isFinishing || isDelete || isWaiting) progress.classList.add("indeterminate");
+  progress.appendChild(bar);
+
+  const meta = document.createElement("div");
+  meta.className = "task-meta";
+  if (!isWaiting && total && !isDelete) {
+    const speedItem = document.createElement("span");
+    speedItem.textContent = isChmod ? t("itemsPerSecond", { count: Math.round(speed) }) : formatSpeed(speed);
+    const progressItem = document.createElement("span");
+    progressItem.textContent = isChmod ? t("permissionProgress", { done, total }) :
+      formatSize(done) + " / " + formatSize(total);
+    const etaItem = document.createElement("span");
+    etaItem.textContent = t("etaLabel") + " " + averageEta(task, done, total);
+    appendChildren(meta, speedItem, progressItem, etaItem);
+  } else {
+    const elapsed = document.createElement("span");
+    elapsed.textContent = t("elapsedLabel") + " " + taskElapsed(task);
+    meta.appendChild(elapsed);
+  }
+
+  appendChildren(div, head, current, progress, meta);
+  return div;
 }
 
 async function pollTasksOnce() {
-  const trackedIdAtStart = trackedTask ? trackedTask.id : 0;
+  const versionAtStart = trackVersion;
   try {
     const acknowledgeDownload = downloadAck;
     const data = await api("/api/tasks", acknowledgeDownload ? { download_ack: acknowledgeDownload } : undefined);
     if (downloadAck === acknowledgeDownload) downloadAck = 0;
-    if ((trackedTask ? trackedTask.id : 0) !== trackedIdAtStart) {
+    // A task started while this request was in flight: ask again so it is listed.
+    if (trackVersion !== versionAtStart) {
       setTimeout(pollTasks, 0);
       return;
     }
     const tasks = data.tasks || [];
-    const fileTasks = tasks.filter(task => task.op !== "pkg_install");
+    const fileTasks = tasks.filter(task => task.op !== "pkg_install" && !task.held);
     const completion = data.completion;
+    observeTasks(data, tasks);
     if (lastCompletionId === null) {
       lastCompletionId = completion ? completion.id : 0;
     }
-    const wasBusy = busy;
-    const wasTaskBusy = Boolean(trackedTask || pendingOverlayText ||
-      !overlayEl.hidden || taskOverlayTimer);
     renderTasks(tasks);
-    const becameIdle = wasBusy && !busy;
-    const taskBecameIdle = wasTaskBusy && !busy;
+    const seen = new Set();
     let shouldRefresh = false;
-    let sawTrackedTask = false;
     let completedDownload = false;
     for (const task of tasks) {
-      if ((task.op === "download" || task.op === "upload") && isTerminalTask(task) &&
-          (!trackedTask || trackedTask.id !== task.id)) continue;
-      if (trackedTask && trackedTask.id === task.id) {
-        sawTrackedTask = true;
-        if (task.cancel_requested) trackedTask.cancelRequested = true;
-        if (trackedTask.state === task.state) continue;
-        trackedTask.state = task.state;
-        completedDownload = task.op === "download" && task.state === "done";
+      const tracked = trackedFor(task.id);
+      if ((task.op === "download" || task.op === "upload" || task.op === "checksum") &&
+          isTerminalTask(task) && !tracked) continue;
+      if (tracked) {
+        seen.add(task.id);
+        if (task.cancel_requested) tracked.cancelRequested = true;
+        if (tracked.state === task.state) continue;
+        tracked.state = task.state;
+        if (task.op === "download" && task.state === "done") completedDownload = true;
       }
       if (isTerminalTask(task)) {
         if (task.op === "download") downloadAck = task.id;
@@ -2827,31 +2904,33 @@ async function pollTasksOnce() {
         if (task.op !== "pkg_install" && !retryingPassword) shouldRefresh = true;
       }
     }
-    if (trackedTask && trackedTask.id === trackedIdAtStart &&
-        becameIdle && !sawTrackedTask) {
-      if ((trackedTask.fromClipboard || trackedTask.clearClipboardOnDone) &&
-          !trackedTask.cancelRequested) clearClipboardAfterPaste();
+    // A task this page started vanished without a final state (another
+    // browser collected its result): treat it as finished.
+    for (const tracked of Array.from(trackedTasks.values())) {
+      if (seen.has(tracked.id)) continue;
+      if ((tracked.fromClipboard || tracked.clearClipboardOnDone) &&
+          !tracked.cancelRequested) clearClipboardAfterPaste();
       shouldRefresh = true;
-      if (trackedTask.op === "download") {
+      if (tracked.op === "download") {
         downloadQueue = [];
         showActionFailed(t("download"), t("downloadInterrupted"));
       }
-      clearTrackedTask();
+      clearTrackedTask(tracked.id);
     }
-    if (taskBecameIdle && !fileTasks.length) shouldRefresh = true;
-    if (completedDownload && downloadQueue.length && !trackedTask) {
+    const activeCount = fileTasks.filter(task => !isTerminalTask(task)).length;
+    if (lastActiveTaskCount && !activeCount) shouldRefresh = true;
+    lastActiveTaskCount = activeCount;
+    if (completedDownload && downloadQueue.length && !trackingOp("download")) {
       await startDownload([downloadQueue.shift()]);
       return;
     }
     if (shouldRefresh) {
-      clearSelection(false);
-      if (!await load(taskRefreshPath || cwd, false) && !loadingPath) await refreshSpaces();
+      await refreshAfterTask();
+      refreshSidePane();
     }
-    if (completion && completion.id !== lastCompletionId && !busy && overlayEl.hidden) {
-      if (!document.hidden) await nextPaint();
-      if (busy || !overlayEl.hidden) return;
+    if (completion && completion.id !== lastCompletionId) {
       lastCompletionId = completion.id;
-      alert(t(completion.op === "extract" ? "extractComplete" :
+      showToast(t(completion.op === "extract" ? "extractComplete" :
         completion.file_count ? "transferCompleteFiles" : "transferComplete", {
         label: opLabel(completion.op),
         name: taskSubject(completion),
@@ -2859,7 +2938,7 @@ async function pollTasksOnce() {
         size: formatBytes(completion.total, true),
         count: completion.file_count,
         archives: completion.src_count
-      }));
+      }), "done");
     }
   } catch (err) {
     const message = t("tasksPollFailed", { error: err.message });
@@ -2904,13 +2983,17 @@ function actionDelete() {
   const confirmKey = items.some(item => item.type === "d") ?
     "deleteConfirmRecursive" : "deleteConfirm";
   if (!confirm(t(confirmKey, { name: target }))) return;
-  runAction(t("delete"), () => apiForm("/api/delete", { paths: paths.join("\n") }), {
+  runAction(t("delete"), () => apiForm("/api/delete", Object.assign({ paths: paths.join("\n") }, queueFields())), {
     clearClipboardOnDone: pathsTouchClipboard(paths)
   });
 }
 
 async function actionDownload() {
   if (busy || loadingPath || selected.size === 0) return;
+  if (trackingOp("download")) {
+    showToast(t("downloadInProgress"), "info");
+    return;
+  }
   const items = selectedEntries();
   if (!items.length) return;
   const archive = items.length > 1 && confirm(t("downloadAsTar"));
@@ -2960,14 +3043,14 @@ function uploadConflicts(rels) {
   return conflicts;
 }
 
-function uploadFileRequest(taskId, file, rel, overwrite, index) {
+function uploadFileRequest(taskId, file, rel, overwrite, index, targetDir) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     uploadXhr = xhr;
     xhr.open("POST", "/api/upload-file", true);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.setRequestHeader("X-WFM-Task-ID", String(taskId));
-    xhr.setRequestHeader("X-WFM-Path", encodeURIComponent(cwd));
+    xhr.setRequestHeader("X-WFM-Path", encodeURIComponent(targetDir));
     xhr.setRequestHeader("X-WFM-Rel", encodeURIComponent(rel));
     xhr.setRequestHeader("X-WFM-Size", String(file.size));
     xhr.setRequestHeader("X-WFM-Overwrite", overwrite ? "1" : "0");
@@ -3013,6 +3096,12 @@ function uploadFileRequest(taskId, file, rel, overwrite, index) {
 
 async function uploadFiles(files, relativeNames) {
   if (backgroundInteractionLocked() || !files.length) return;
+  if (uploadXhr || trackingOp("upload")) {
+    showToast(t("uploadInProgress"), "info");
+    return;
+  }
+  // Browsing continues during the upload; files still go to this folder.
+  const targetDir = cwd;
   const useLoading = files.length >= SELECT_ALL_LOADING_THRESHOLD;
   let list;
   let rels = [];
@@ -3047,7 +3136,7 @@ async function uploadFiles(files, relativeNames) {
     setBusy(true);
     taskRefreshPath = cwd;
     const task = await apiForm("/api/upload/prepare", {
-      path: cwd,
+      path: targetDir,
       src: rels[0],
       total,
       count: list.length,
@@ -3062,7 +3151,7 @@ async function uploadFiles(files, relativeNames) {
       const file = list[i];
       const rel = rels[i];
       setStatus(t("uploadingStatus", { index: i + 1, count: list.length, name: rel }));
-      await uploadFileRequest(taskId, file, rel, overwrite, i + 1);
+      await uploadFileRequest(taskId, file, rel, overwrite, i + 1, targetDir);
     }
     await api("/api/upload/finish", { task_id: taskId });
     await pollTasks();
@@ -3092,7 +3181,7 @@ async function uploadFiles(files, relativeNames) {
     uploadXhr = null;
     uploadFilesEl.value = "";
     uploadFolderEl.value = "";
-    if (!trackedTask) setBusy(false);
+    setBusy(false);
   }
 }
 
@@ -3248,7 +3337,10 @@ function actionExit() {
   });
 }
 
-document.getElementById("refreshBtn").addEventListener("click", () => load(cwd, false, false, false, undefined, true));
+document.getElementById("refreshBtn").addEventListener("click", () => {
+  forgetFolderSizes();
+  load(cwd, false, false, false, undefined, true);
+});
 document.getElementById("mkdirBtn").addEventListener("click", () => {
   if (busy || loadingPath) return;
   const path = cwd;
@@ -3322,8 +3414,8 @@ imagePreviewCloseBtn.addEventListener("click", closeImagePreview);
 pkgInfoCloseBtn.addEventListener("click", closePkgInfo);
 pkgInfoInstallBtn.addEventListener("click", installPkgFromInfo);
 pkgInfoImageEl.addEventListener("error", () => {
-  if (pkgInfoImageEl.getAttribute("src") !== "/icon-pkg.png") {
-    pkgInfoImageEl.src = "/icon-pkg.png";
+  if (pkgInfoImageEl.getAttribute("src") !== "/icon-pkg.svg") {
+    pkgInfoImageEl.src = "/icon-pkg.svg";
   }
 });
 manageSmbBtn.addEventListener("click", openSmbManager);
@@ -3354,7 +3446,8 @@ window.addEventListener("resize", () => {
   renderSingleExtractPath();
 });
 window.addEventListener("beforeunload", event => {
-  if (!historyBlocked()) return;
+  // Uploads stream from this page; server-side tasks continue without it.
+  if (!historyBlocked() && !uploadXhr) return;
   event.preventDefault();
   event.returnValue = "";
 });
@@ -3426,7 +3519,8 @@ document.addEventListener("keydown", event => {
   }
   if (event.key !== "Escape" && event.keyCode !== 27) return;
   let handled = true;
-  if (!aboutOverlayEl.hidden) closeAbout();
+  if (closeFeatureOverlay()) {}
+  else if (!aboutOverlayEl.hidden) closeAbout();
   else if (!smbManagerOverlayEl.hidden) closeSmbManager();
   else if (!extractOverlayEl.hidden) closeExtractDialog();
   else if (!permissionOverlayEl.hidden) requestClosePermissionDialog();
@@ -3517,6 +3611,7 @@ filesEl.addEventListener("click", event => {
   else if (isElfFile(item)) launchElf(item);
   else if (isSupportedArchive(item)) openExtractDialogForItems([item]);
   else if (isPreviewableImage(item)) openImagePreview(item);
+  else if (isPlayableMedia(item)) openMediaPreview(item);
   else if (isEditableText(item)) openTextEditor(item);
   else togglePath(item.path, !selected.has(item.path));
 });
@@ -3574,5 +3669,4 @@ async function init() {
   }
 }
 
-init();
-setInterval(pollTasks, 1000);
+/* init() and the task poll start at the end of features.js. */

@@ -18,7 +18,15 @@ typedef enum task_op {
   TASK_UPLOAD,
   TASK_EXTRACT,
   TASK_PKG_INSTALL,
+  TASK_HASH,
+  TASK_COMPRESS,
 } task_op_t;
+
+typedef enum hash_algo {
+  HASH_ALGO_MD5,
+  HASH_ALGO_SHA256,
+} hash_algo_t;
+
 
 typedef enum task_state {
   TASK_QUEUED,
@@ -65,6 +73,18 @@ typedef struct file_task {
   unsigned int eta_sample_count;
   int cancel_requested;
   int reported; /* Terminal state has been included in /api/tasks. */
+  int held;     /* Waiting in the user queue; not started and not blocking. */
+  int from_queue; /* Started by the queue: targets are re-validated first. */
+  int overwrite;
+  int remote_client; /* Requested from a non-PS5 browser: notify on PS5. */
+  int worker_active; /* Its thread still uses this task; do not free it. */
+  int waiting;       /* Started directly; waits for a slot or for its files. */
+  int wait_conflict; /* Waiting because another task uses the same paths. */
+  unsigned long queue_seq;
+  int hash_algo;
+  int pack_format; /* PACK_FORMAT_* from pack.h */
+  char *result; /* Checksum text, served by /api/task-result. */
+  size_t result_len;
   unsigned int active_streams;
   time_t created_at;
   time_t transfer_started_at;
@@ -132,3 +152,19 @@ enum MHD_Result api_text(struct MHD_Connection *conn);
 enum MHD_Result api_text_create(struct MHD_Connection *conn);
 enum MHD_Result api_text_save(struct MHD_Connection *conn, const char *body,
                               size_t body_size);
+
+/* extras.c: search, folder size, shared clipboard, checksum and compress. */
+enum MHD_Result api_search(struct MHD_Connection *conn);
+enum MHD_Result api_size(struct MHD_Connection *conn, const char *body,
+                         size_t body_size);
+enum MHD_Result api_clipboard(struct MHD_Connection *conn, const char *method,
+                              const char *body, size_t body_size);
+enum MHD_Result api_task_result(struct MHD_Connection *conn);
+unsigned long clipboard_version(void);
+void hash_task_run(file_task_t *task);
+void compress_task_run(file_task_t *task);
+int request_from_remote_client(struct MHD_Connection *conn);
+/* filemgr.c: whether a running task uses path (see the definition). */
+int path_busy(const char *path, int strict);
+enum MHD_Result send_path_busy(struct MHD_Connection *conn, const char *path);
+void task_notify_finished(file_task_t *task);

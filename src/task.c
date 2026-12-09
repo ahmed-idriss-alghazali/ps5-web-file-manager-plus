@@ -27,6 +27,8 @@ task_op_name(task_op_t op) {
   case TASK_UPLOAD: return "upload";
   case TASK_EXTRACT: return "extract";
   case TASK_PKG_INSTALL: return "pkg_install";
+  case TASK_HASH: return "checksum";
+  case TASK_COMPRESS: return "compress";
   default: return "unknown";
   }
 }
@@ -53,7 +55,8 @@ has_active_task_locked(void) {
   file_task_t *task;
 
   for(task = g_tasks; task; task = task->next) {
-    if(task->op != TASK_PKG_INSTALL && task_is_active(task)) {
+    /* Held queue entries wait for the user; they do not lock the browser. */
+    if(task->op != TASK_PKG_INSTALL && !task->held && task_is_active(task)) {
       return 1;
     }
   }
@@ -81,6 +84,7 @@ free_task(file_task_t *task) {
     memset(task->password, 0, strlen(task->password));
     free(task->password);
   }
+  free(task->result);
   free(task);
 }
 
@@ -92,8 +96,9 @@ remove_finished_tasks_locked(void) {
   while(*link) {
     file_task_t *task = *link;
 
-    if(task_is_active(task) || task->active_streams ||
-       (((task->op == TASK_DOWNLOAD && !task->reported) || task->op == TASK_UPLOAD) &&
+    if(task_is_active(task) || task->active_streams || task->worker_active ||
+       (((task->op == TASK_DOWNLOAD && !task->reported) || task->op == TASK_UPLOAD ||
+         task->op == TASK_HASH) &&
         now - task->updated_at < TRANSFER_RESULT_RETENTION_SECONDS) ||
        (task->op == TASK_PKG_INSTALL && !task->reported)) {
       link = &task->next;

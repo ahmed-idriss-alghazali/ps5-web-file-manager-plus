@@ -24,6 +24,20 @@ static const mime_entry_t g_mimes[] = {
   {"xml", "text/xml"},
   {"webp", "image/webp"},
   {"zip", "application/zip"},
+  {"svg", "image/svg+xml"},
+  /* Media preview: browsers pick the decoder from the content type. */
+  {"mp4", "video/mp4"},
+  {"m4v", "video/mp4"},
+  {"webm", "video/webm"},
+  {"mkv", "video/x-matroska"},
+  {"mov", "video/quicktime"},
+  {"mp3", "audio/mpeg"},
+  {"m4a", "audio/mp4"},
+  {"aac", "audio/aac"},
+  {"ogg", "audio/ogg"},
+  {"opus", "audio/ogg"},
+  {"wav", "audio/wav"},
+  {"flac", "audio/flac"},
 };
 
 const char *

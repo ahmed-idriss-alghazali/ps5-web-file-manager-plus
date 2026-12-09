@@ -6,3 +6,6 @@ web-file-mgr-linux
 .*
 tools/
 tests/
+# Kept: the CI build and the PS5 self-test.
+!/.github/
+!/tools/

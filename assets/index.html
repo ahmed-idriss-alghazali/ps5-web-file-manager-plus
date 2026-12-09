@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e13">
   <title>PS5 Web File Manager</title>
   <link rel="icon" type="image/png" href="/icon0.png">
   <style>
-    html, body { margin: 0; min-height: 100%; background: #111316; color: #edf0f2; }
+    html, body { margin: 0; min-height: 100%; background: #0b0e13; color: #e8edf4; }
     .init-loading {
       position: fixed;
       top: 0;
@@ -17,59 +18,173 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #111316;
-      color: #aab4be;
+      background: #0b0e13;
+      color: #a9b4c3;
       font: 18px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
   </style>
   <link rel="stylesheet" href="/main.css">
 </head>
 <body>
+<svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:none">
+  <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></g></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12h12M11.5 7l5 5-5 5"/><path d="M20.5 4.5v15"/></g></symbol>
+  <symbol id="i-rename" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8z"/><path d="M13.5 6.5l4 4"/></g></symbol>
+  <symbol id="i-delete" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M9.5 3.5h5M6.5 6.5l1 13a1.8 1.8 0 0 0 1.8 1.5h5.4a1.8 1.8 0 0 0 1.8-1.5l1-13M10 10.5v6.5M14 10.5v6.5"/></g></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v12M7 10.5l5 5 5-5M4.5 20h15"/></g></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.5v-12M7 8.5l5-5 5 5M4.5 20h15"/></g></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7A2.5 2.5 0 0 1 6 4.5h3.6l2 2.5H18A2.5 2.5 0 0 1 20.5 9.5v8A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5z"/><path d="M12 10.5v6M9 13.5h6"/></g></symbol>
+  <symbol id="i-file-plus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5z"/><path d="M13.5 3.5v6h6M12 12v6M9 15h6"/></g></symbol>
+  <symbol id="i-folder-up" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7A2.5 2.5 0 0 1 6 4.5h3.6l2 2.5H18A2.5 2.5 0 0 1 20.5 9.5v8A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5z"/><path d="M12 17v-6M9 13.5l3-3 3 3"/></g></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 11.5a7.5 7.5 0 1 0-2.2 5.8"/><path d="M19.5 4.5v7h-7"/></g></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></g></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 5l1.5 1L4 7.2M4 11l1.5 1L4 13.2M4 17l1.5 1L4 19.2"/></g></symbol>
+  <symbol id="i-tools" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/></g></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></g></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r=".9" fill="currentColor"/><circle cx="4.8" cy="12" r=".9" fill="currentColor"/><circle cx="4.8" cy="17.5" r=".9" fill="currentColor"/></g></symbol>
+  <symbol id="i-panes" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15"/></g></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3.8A1.3 1.3 0 0 1 10.3 2.5h3.4A1.3 1.3 0 0 1 15 3.8v.7M8.5 10.5h7M8.5 14.5h5"/></g></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3.8A1.3 1.3 0 0 1 10.3 2.5h3.4A1.3 1.3 0 0 1 15 3.8v.7M12 9v7M9 13l3 3 3-3"/></g></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13.5l2.2-7.3A2.5 2.5 0 0 1 8.1 4.5h7.8a2.5 2.5 0 0 1 2.4 1.7l2.2 7.3"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="2"/><path d="M7 16.8h4"/><circle cx="16.8" cy="16.8" r=".9" fill="currentColor"/></g></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v8"/><path d="M6.6 6.9a7.5 7.5 0 1 0 10.8 0"/></g></symbol>
+  <symbol id="i-fullscreen" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></g></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></g></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19.5v-15M6 10.5l6-6 6 6"/></g></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19.5v-15M6 10.5l6-6 6 6"/></g></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11L12 4l8.5 7"/><path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5.5h4V20h3.5a1 1 0 0 0 1-1V9.5"/></g></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5L16 12l-6.5 6.5"/></g></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></g></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></g></symbol>
+  <symbol id="i-favorite" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></g></symbol>
+  <symbol id="i-install" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 7.8L12 3.5 3.5 7.8v8.4l8.5 4.3 8.5-4.3z"/><path d="M3.5 7.8L12 12l8.5-4.2M12 12v8.5"/></g></symbol>
+  <symbol id="i-extract" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M12 11.5v6M9.5 15l2.5 2.5 2.5-2.5"/></g></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/></g></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8h.01"/></g></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/></g></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></g></symbol>
+  <symbol id="i-checksum" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7.5 3v5.5c0 4.4-3.1 7.6-7.5 8.5-4.4-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></g></symbol>
+  <symbol id="i-zip" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5z"/><path d="M11 3.5v2h2v2h-2v2h2v2h-2"/><rect x="10" y="13.5" width="4" height="4" rx="1"/></g></symbol>
+  <symbol id="i-size" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4M4 20h16"/><rect x="7.5" y="12" width="3" height="5" rx=".8"/><rect x="12.5" y="8" width="3" height="9" rx=".8"/><rect x="17.5" y="5" width="2.5" height="12" rx=".8"/></g></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5v14l11-7z"/></g></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.5 5.4 3.5 8.5s-1.1 5.9-3.5 8.5c-2.4-2.6-3.5-5.4-3.5-8.5s1.1-5.9 3.5-8.5z"/></g></symbol>
+</svg>
   <main class="shell">
     <header class="topbar">
-      <div class="top-left">
-        <div id="path" class="path">/</div>
+      <div class="brand">
+        <img class="brand-logo" src="/icon0.png" alt="">
+        <span class="brand-name" data-i18n="brandName"></span>
       </div>
-      <div class="top-right">
-        <button id="manageSmbBtn" class="space-add" type="button" data-i18n="manageSmb"></button>
+      <nav id="breadcrumb" class="breadcrumb" aria-label="Path"></nav>
+      <div id="path" class="path" hidden>/</div>
+      <div class="top-actions">
         <div id="spaceInfo" class="space-info"></div>
+        <button id="manageSmbBtn" class="icon-btn" type="button">
+          <svg class="i"><use href="#i-drive"/></svg><span class="label" data-i18n="manageSmb"></span>
+        </button>
+        <button id="sharedClipboardBtn" class="icon-btn shared-clipboard-button" type="button">
+          <svg class="i"><use href="#i-clipboard"/></svg><span class="label" data-i18n="sharedClipboard"></span>
+        </button>
+        <button id="fullscreenBtn" class="icon-btn icon-only fullscreen-button" type="button" aria-label="Fullscreen" hidden>
+          <svg class="i i-enter"><use href="#i-fullscreen"/></svg><svg class="i i-leave"><use href="#i-restore"/></svg>
+        </button>
+        <button id="exitBtn" class="icon-btn icon-only power-button" type="button" aria-label="Exit">
+          <svg class="i"><use href="#i-power"/></svg>
+        </button>
       </div>
-      <button id="fullscreenBtn" class="icon-button fullscreen-button" type="button" aria-label="Fullscreen" hidden></button>
-      <button id="exitBtn" class="icon-button power-button" type="button" aria-label="Exit"></button>
     </header>
 
     <section class="toolbar">
       <div class="tool-left">
-        <button id="copyBtn" data-i18n="copy"></button>
-        <button id="moveBtn" data-i18n="move"></button>
-        <button id="renameBtn" class="narrow-only" data-i18n="rename"></button>
-        <button id="downloadBtn" class="remote-only" data-i18n="download"></button>
-        <button id="deleteBtn" class="danger" data-i18n="delete"></button>
-        <button id="installPkgBtn" class="install-action" data-i18n="install" hidden></button>
-        <button id="extractBtn" class="install-action" data-i18n="extract" hidden></button>
-        <button id="pasteBtn" class="paste-action" hidden>
-          <span id="pasteVerb" data-i18n="paste"></span>
-          <span id="pasteName" class="paste-name"></span><span id="pasteCount" class="paste-count"></span>
-          <span id="pasteTargetText" data-i18n="pasteToCurrent"></span>
-        </button>
-        <button id="clearClipboardBtn" data-i18n="cancel" hidden></button>
-      </div>
-      <div class="tool-right">
-        <button id="refreshBtn" data-i18n="refresh"></button>
-        <div id="uploadMenu" class="split-button remote-only">
-          <button id="uploadBtn" class="split-main" data-i18n="upload"></button>
-          <button id="uploadMenuBtn" class="split-arrow" type="button" aria-label="Upload menu"></button>
-          <div class="split-menu">
-            <button id="uploadFolderBtn" type="button" data-i18n="uploadFolder"></button>
+        <div id="uploadMenu" class="menu">
+          <button id="uploadMenuBtn" class="primary" type="button" aria-haspopup="true">
+            <svg class="i"><use href="#i-plus"/></svg><span data-i18n="new"></span><svg class="i chev"><use href="#i-chevron-down"/></svg>
+          </button>
+          <div class="menu-panel">
+            <button id="mkdirBtn" type="button"><svg class="i"><use href="#i-folder-plus"/></svg><span data-i18n="mkdir"></span></button>
+            <button id="newTextBtn" type="button"><svg class="i"><use href="#i-file-plus"/></svg><span data-i18n="newText"></span></button>
+            <button id="uploadBtn" class="remote-only" type="button"><svg class="i"><use href="#i-upload"/></svg><span data-i18n="upload"></span></button>
+            <button id="uploadFolderBtn" class="remote-only" type="button"><svg class="i"><use href="#i-folder-up"/></svg><span data-i18n="uploadFolder"></span></button>
           </div>
         </div>
-        <button id="newTextBtn" data-i18n="newText"></button>
-        <button id="mkdirBtn" data-i18n="mkdir"></button>
+        <button id="refreshBtn" class="icon-only" type="button">
+          <svg class="i"><use href="#i-refresh"/></svg><span class="sr-only" data-i18n="refresh"></span>
+        </button>
+        <form id="searchForm" class="search-box" role="search">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input id="searchInput" type="search" autocomplete="off" spellcheck="false">
+          <button id="searchBtn" class="icon-only search-go" type="submit">
+            <svg class="i"><use href="#i-chevron-right"/></svg><span class="sr-only" data-i18n="search"></span>
+          </button>
+        </form>
+
+        <div class="selection-bar">
+          <span class="selection-chip">
+            <span id="selectionCount"></span>
+            <button id="selectionClearBtn" class="chip-close icon-only" type="button">
+              <svg class="i"><use href="#i-close"/></svg><span class="sr-only" data-i18n="clearSelection"></span>
+            </button>
+          </span>
+          <button id="copyBtn" type="button"><svg class="i"><use href="#i-copy"/></svg><span data-i18n="copy"></span></button>
+          <button id="moveBtn" type="button"><svg class="i"><use href="#i-move"/></svg><span data-i18n="move"></span></button>
+          <button id="renameBtn" type="button"><svg class="i"><use href="#i-rename"/></svg><span data-i18n="rename"></span></button>
+          <button id="downloadBtn" class="remote-only" type="button"><svg class="i"><use href="#i-download"/></svg><span data-i18n="download"></span></button>
+          <button id="installPkgBtn" class="install-action" type="button" hidden><svg class="i"><use href="#i-install"/></svg><span data-i18n="install"></span></button>
+          <button id="extractBtn" class="install-action" type="button" hidden><svg class="i"><use href="#i-extract"/></svg><span data-i18n="extract"></span></button>
+          <div id="toolsMenu" class="menu">
+            <button id="toolsBtn" type="button" aria-haspopup="true">
+              <svg class="i"><use href="#i-tools"/></svg><span data-i18n="tools"></span><svg class="i chev"><use href="#i-chevron-down"/></svg>
+            </button>
+            <div class="menu-panel">
+              <button id="sizeBtn" type="button"><svg class="i"><use href="#i-size"/></svg><span data-i18n="folderSize"></span></button>
+              <button id="md5Btn" type="button"><svg class="i"><use href="#i-checksum"/></svg><span data-i18n="checksumMd5"></span></button>
+              <button id="sha256Btn" type="button"><svg class="i"><use href="#i-checksum"/></svg><span data-i18n="checksumSha256"></span></button>
+              <button id="zipBtn" type="button"><svg class="i"><use href="#i-zip"/></svg><span data-i18n="compressZip"></span></button>
+              <button id="tarBtn" type="button"><svg class="i"><use href="#i-zip"/></svg><span data-i18n="compressTar"></span></button>
+            </div>
+          </div>
+          <button id="deleteBtn" class="danger" type="button"><svg class="i"><use href="#i-delete"/></svg><span data-i18n="delete"></span></button>
+        </div>
+
+        <button id="pasteBtn" class="primary paste-action" type="button" hidden>
+          <svg class="i"><use href="#i-paste"/></svg>
+          <span id="pasteVerb" data-i18n="paste"></span>
+          <span id="pasteName" class="paste-name"></span><span id="pasteCount" class="paste-count"></span>
+          <span id="pasteTargetText" class="paste-target" data-i18n="pasteToCurrent"></span>
+        </button>
+        <button id="clearClipboardBtn" class="secondary" type="button" data-i18n="cancel" hidden></button>
+      </div>
+
+      <div class="tool-right">
+        <button id="queueBtn" class="queue-button" type="button">
+          <svg class="i"><use href="#i-queue"/></svg><span data-i18n="queue"></span><span id="queueCount" class="badge" hidden></span>
+        </button>
+        <div class="segmented" role="group">
+          <button id="listViewBtn" class="icon-only" type="button" aria-pressed="true">
+            <svg class="i"><use href="#i-list"/></svg><span class="sr-only" data-i18n="listView"></span>
+          </button>
+          <button id="gridViewBtn" class="icon-only" type="button" aria-pressed="false">
+            <svg class="i"><use href="#i-grid"/></svg><span class="sr-only" data-i18n="gridView"></span>
+          </button>
+        </div>
+        <button id="twoPaneBtn" class="icon-only toggle-btn" type="button" aria-pressed="false">
+          <svg class="i"><use href="#i-panes"/></svg><span class="sr-only" data-i18n="twoPanes"></span>
+        </button>
       </div>
     </section>
     <input id="uploadFiles" type="file" multiple hidden>
     <input id="uploadFolder" type="file" multiple webkitdirectory hidden>
 
+    <div id="searchBanner" class="search-banner" hidden>
+      <svg class="i"><use href="#i-search"/></svg>
+      <span id="searchBannerText" class="search-banner-text"></span>
+      <button id="searchCloseBtn" class="secondary" type="button">
+        <svg class="i"><use href="#i-close"/></svg><span data-i18n="closeSearch"></span>
+      </button>
+    </div>
+
+    <div class="panes">
     <section id="content" class="content">
       <table>
         <thead>
@@ -78,14 +193,13 @@
             <th class="name-col sortable" data-sort="name">
               <div class="name-head">
                 <button id="parentBtn" class="parent-nav-button" type="button" aria-label="Parent directory" disabled>
-                  <img src="/icon-back.png" alt="">
+                  <img src="/icon-back.svg" alt="">
                 </button>
                 <span class="name-heading" data-i18n="name"></span>
                 <button id="nameFilterBtn" class="name-filter" type="button" aria-label="Filter by name">
                   <span id="nameFilterText" class="name-filter-text" hidden></span>
                   <svg class="name-filter-icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <circle class="filter-search" cx="10.5" cy="10.5" r="6.5"></circle>
-                    <path class="filter-search" d="m15.5 15.5 5 5"></path>
+                    <path class="filter-search" d="M4 5h16l-6 7.5V19l-4-2v-4.5z"></path>
                     <path class="filter-clear" d="M5 5l14 14M19 5L5 19"></path>
                   </svg>
                 </button>
@@ -101,13 +215,43 @@
       </table>
       <div id="empty" class="empty" data-i18n="empty" hidden></div>
       <div id="contentLoading" class="content-loading" hidden>
+        <div class="spinner" aria-hidden="true"></div>
         <div class="content-loading-text" data-i18n="readDir"></div>
       </div>
     </section>
 
+    <aside id="sidePane" class="side-pane" hidden>
+      <div class="side-head">
+        <button id="sideParentBtn" class="parent-nav-button" type="button" aria-label="Parent directory">
+          <img src="/icon-back.svg" alt="">
+        </button>
+        <select id="sideSpaceSelect" class="side-space-select" aria-label="Storage"></select>
+      </div>
+      <div id="sidePath" class="side-path"></div>
+      <div class="side-actions">
+        <button id="sideCopyBtn" class="primary" type="button"><svg class="i"><use href="#i-copy"/></svg><span data-i18n="copyHere"></span></button>
+        <button id="sideMoveBtn" type="button"><svg class="i"><use href="#i-move"/></svg><span data-i18n="moveHere"></span></button>
+        <button id="sideSwapBtn" class="icon-only" type="button"><svg class="i"><use href="#i-swap"/></svg><span class="sr-only" data-i18n="swapPanes"></span></button>
+      </div>
+      <div id="sideList" class="side-list"></div>
+    </aside>
+    </div>
+
     <footer class="status">
       <div id="statusText" class="status-text" data-i18n="ready"></div>
-      <button id="versionText" class="version-text" type="button" aria-label="About PS5 Web File Manager"></button>
+      <label class="lang-picker">
+        <svg class="i"><use href="#i-globe"/></svg>
+        <select id="langSelect" class="lang-select" aria-label="Language">
+          <option value="auto"></option>
+          <option value="en">English</option>
+          <option value="zh">中文</option>
+          <option value="ar">العربية</option>
+        </select>
+      </label>
+      <button id="shortcutsBtn" class="status-btn icon-only remote-only" type="button">
+        <svg class="i"><use href="#i-keyboard"/></svg><span class="sr-only" data-i18n="shortcuts"></span>
+      </button>
+      <button id="versionText" class="version-text status-btn" type="button" aria-label="About PS5 Web File Manager"></button>
     </footer>
   </main>
 
@@ -144,12 +288,84 @@
     </section>
   </div>
 
+  <div id="mediaOverlay" class="text-editor-overlay" hidden>
+    <section class="text-editor-panel media-panel">
+      <div id="mediaName" class="text-editor-path"></div>
+      <div id="mediaStage" class="media-stage"></div>
+      <div id="mediaStatus" class="text-editor-status"></div>
+      <button id="mediaCloseBtn" class="secondary" type="button" data-i18n="close"></button>
+    </section>
+  </div>
+
+  <div id="infoOverlay" class="permission-overlay" hidden>
+    <section class="permission-panel info-panel" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+      <h2 id="infoTitle" class="permission-title"></h2>
+      <div id="infoContent" class="info-content"></div>
+      <div class="permission-actions">
+        <button id="infoCloseBtn" type="button" data-i18n="close"></button>
+      </div>
+    </section>
+  </div>
+
+  <div id="checksumOverlay" class="text-editor-overlay" hidden>
+    <section class="text-editor-panel checksum-panel" role="dialog" aria-modal="true" aria-labelledby="checksumTitle">
+      <h2 id="checksumTitle" class="pkg-info-title"></h2>
+      <textarea id="checksumText" class="text-editor checksum-text" readonly wrap="off" spellcheck="false"></textarea>
+      <label class="checksum-compare">
+        <span data-i18n="checksumCompare"></span>
+        <input id="checksumCompareInput" type="text" autocomplete="off" spellcheck="false">
+      </label>
+      <div id="checksumCompareResult" class="text-editor-status"></div>
+      <div class="text-editor-actions">
+        <button id="checksumCloseBtn" class="secondary" type="button" data-i18n="close"></button>
+        <button id="checksumCopyBtn" type="button" data-i18n="copyText"></button>
+        <button id="checksumSaveBtn" class="primary" type="button" data-i18n="saveAsFile"></button>
+      </div>
+    </section>
+  </div>
+
+  <div id="sharedClipboardOverlay" class="permission-overlay" hidden>
+    <section class="permission-panel shared-clipboard-panel" role="dialog" aria-modal="true" aria-labelledby="sharedClipboardTitle">
+      <h2 id="sharedClipboardTitle" class="permission-title" data-i18n="sharedClipboard"></h2>
+      <p class="shared-clipboard-hint" data-i18n="sharedClipboardHint"></p>
+      <textarea id="sharedClipboardText" class="shared-clipboard-text" spellcheck="false"
+                autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+      <div id="sharedClipboardStatus" class="text-editor-status"></div>
+      <div class="shared-clipboard-actions">
+        <button id="sharedClipboardSaveBtn" class="primary" type="button" data-i18n="sendToAll"></button>
+        <button id="sharedClipboardCopyBtn" type="button" data-i18n="copyText"></button>
+        <button id="sharedClipboardOpenBtn" type="button" data-i18n="openPath" hidden></button>
+        <button id="sharedClipboardReloadBtn" type="button" data-i18n="loadLatest" hidden></button>
+        <button id="sharedClipboardClearBtn" class="danger" type="button" data-i18n="clearText"></button>
+        <button id="sharedClipboardCloseBtn" class="secondary" type="button" data-i18n="close"></button>
+      </div>
+    </section>
+  </div>
+
+  <div id="queueOverlay" class="permission-overlay" hidden>
+    <section class="permission-panel queue-panel" role="dialog" aria-modal="true" aria-labelledby="queueTitle">
+      <h2 id="queueTitle" class="permission-title" data-i18n="queueTitle"></h2>
+      <label class="switch-row queue-mode-option">
+        <input id="queueModeInput" type="checkbox" class="switch">
+        <span data-i18n="queueModeLabel"></span>
+      </label>
+      <div id="queueList" class="queue-list"></div>
+      <div class="permission-actions queue-actions">
+        <button id="queueStartBtn" class="primary" type="button" data-i18n="queueStart"></button>
+        <button id="queueClearBtn" class="danger" type="button" data-i18n="queueClear"></button>
+        <button id="queueCloseBtn" class="secondary" type="button" data-i18n="close"></button>
+      </div>
+    </section>
+  </div>
+
+  <div id="toastArea" class="toast-area" aria-live="polite"></div>
+
   <div id="pkgInfoOverlay" class="text-editor-overlay" hidden>
     <section class="text-editor-panel pkg-info-panel" role="dialog" aria-modal="true" aria-labelledby="pkgInfoTitle">
       <h2 id="pkgInfoTitle" class="pkg-info-title" data-i18n="pkgInfoTitle"></h2>
       <div class="pkg-info-content">
         <div class="pkg-info-image-stage">
-          <img id="pkgInfoImage" class="pkg-info-image" src="/icon-pkg.png" alt="">
+          <img id="pkgInfoImage" class="pkg-info-image" src="/icon-pkg.svg" alt="">
         </div>
         <div id="pkgInfoFields" class="pkg-info-fields"></div>
       </div>
@@ -170,12 +386,12 @@
         <p class="smb-connections-empty" data-i18n="smbShareHint"></p>
         <div class="permission-actions">
           <button id="smbShareConnectBtn" class="primary" type="button" data-i18n="smbConnect"></button>
-          <button id="smbShareCancelBtn" type="button" data-i18n="cancel"></button>
+          <button id="smbShareCancelBtn" class="secondary" type="button" data-i18n="cancel"></button>
         </div>
       </div>
       <div id="smbManagerActions" class="permission-actions">
         <button id="smbManagerAddBtn" class="primary" type="button" data-i18n="addSmb"></button>
-        <button id="smbManagerCloseBtn" type="button" data-i18n="close"></button>
+        <button id="smbManagerCloseBtn" class="secondary" type="button" data-i18n="close"></button>
       </div>
     </section>
   </div>
@@ -253,17 +469,28 @@
   </div>
 
   <div id="dropUploadOverlay" class="drop-upload-overlay remote-only" hidden>
-    <div class="drop-upload-message" data-i18n="dropUpload"></div>
+    <div class="drop-upload-message">
+      <svg class="i"><use href="#i-upload"/></svg>
+      <span data-i18n="dropUpload"></span>
+    </div>
   </div>
 
-  <div id="taskOverlay" class="task-overlay" hidden>
-    <div class="task-panel">
+  <div id="taskOverlay" class="task-overlay task-dock" hidden>
+    <section class="task-panel" aria-live="polite">
+      <button id="taskDockHead" class="task-dock-head" type="button" aria-expanded="true">
+        <svg class="i"><use href="#i-queue"/></svg>
+        <span id="taskDockTitle" class="task-dock-title"></span>
+        <span id="taskDockSummary" class="task-dock-summary"></span>
+        <svg class="i chev"><use href="#i-chevron-down"/></svg>
+      </button>
+      <div class="task-dock-progress"><div id="taskDockBar" class="task-dock-bar"></div></div>
       <div id="tasks" class="tasks"></div>
-    </div>
+    </section>
   </div>
 
   <div id="initLoading" class="init-loading" aria-hidden="true">Loading...</div>
 
   <script src="/main.js"></script>
+  <script src="/features.js"></script>
 </body>
 </html>

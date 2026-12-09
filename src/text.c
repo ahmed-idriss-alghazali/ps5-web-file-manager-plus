@@ -39,7 +39,8 @@ text_extension_allowed(const char *path) {
   static const char *extensions[] = {
     ".txt", ".json", ".xml", ".ini", ".cfg", ".conf", ".md",
     ".log", ".lua", ".js", ".css", ".html", ".htm", ".c", ".h",
-    ".cpp", ".hpp", ".sh", ".csv", ".yaml", ".yml", ".shn"
+    ".cpp", ".hpp", ".sh", ".csv", ".yaml", ".yml", ".shn",
+    ".md5", ".sha256"
   };
   const char *extension = strrchr(path, '.');
   size_t i;
@@ -256,10 +257,6 @@ api_text(struct MHD_Connection *conn) {
   struct stat st;
   unsigned long long version;
 
-  if(has_active_task()) {
-    free(path);
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
-  }
   if(!path || !text_extension_allowed(path)) {
     free(path);
     return send_json_error(conn, MHD_HTTP_BAD_REQUEST,
@@ -295,13 +292,14 @@ api_text_create(struct MHD_Connection *conn) {
   int error = 0;
   int created = 0;
 
-  if(has_active_task()) {
-    free(path); free(name);
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
-  }
   if(!path || !name || path_join(target, sizeof(target), path, name)) {
     free(path); free(name);
     return send_json_error(conn, MHD_HTTP_BAD_REQUEST, "invalid path");
+  }
+  if(path_busy(target, 1)) {
+    enum MHD_Result busy = send_path_busy(conn, target);
+    free(path); free(name);
+    return busy;
   }
   if(mode_access(path, W_OK | X_OK)) {
     free(path); free(name);
@@ -376,13 +374,14 @@ api_text_save(struct MHD_Connection *conn, const char *body,
   size_t formatted_size = 0;
   int ret;
 
-  if(has_active_task()) {
-    free(path); free(expected);
-    return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
-  }
   if(!path || !expected) {
     free(path); free(expected);
     return send_json_error(conn, MHD_HTTP_BAD_REQUEST, "invalid path");
+  }
+  if(path_busy(path, 1)) {
+    enum MHD_Result busy = send_path_busy(conn, path);
+    free(path); free(expected);
+    return busy;
   }
   if(body_size > TEXT_FILE_MAX_SIZE) {
     free(path); free(expected);

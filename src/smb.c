@@ -437,7 +437,6 @@ enum MHD_Result api_smb_shares(struct MHD_Connection *conn, const char *body, si
     return send_json_error_detail(conn, MHD_HTTP_BAD_REQUEST, "invalid SMB server address or credentials", "storage_path_invalid", NULL);
   }
   free(password);
-  if(has_active_task()) return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
   smb_lock();
   struct smb2_context *ctx = connect_address(&a);
   share_enum_result_t result = {0};
@@ -538,7 +537,6 @@ enum MHD_Result api_smb_add(struct MHD_Connection *conn, const char *body, size_
     free(password); return send_json_error_detail(conn, MHD_HTTP_BAD_REQUEST, "invalid remote password", "smb_password_invalid", NULL);
   }
   free(password);
-  if(has_active_task()) return send_json_error(conn, MHD_HTTP_CONFLICT, "another task is running");
   if(config_error) return send_json_error_detail(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "could not read storage configuration", "storage_config_read_failed", strerror(config_error));
   saved_smb_t added = {.address = a, .authenticated = 1, .checked_at = time(NULL)};
   if(local) {

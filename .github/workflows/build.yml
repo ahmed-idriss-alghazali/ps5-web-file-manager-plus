@@ -1,0 +1,86 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  ps5:
+    name: PS5 payload (web-file-mgr.elf)
+    runs-on: ubuntu-24.04
+    env:
+      PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bash clang-18 lld-18 llvm-18 wget unzip make cmake \
+            autoconf automake libtool pkg-config python3
+
+      - name: Install the PS5 payload SDK
+        run: |
+          wget -q https://github.com/ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip
+          sudo unzip -q -d /opt ps5-payload-sdk.zip
+          # install-libmicrohttpd.sh installs into the SDK folder.
+          sudo chown -R "$USER" "$PS5_PAYLOAD_SDK"
+
+      - name: Build
+        run: make
+
+      - name: Check the ELF
+        run: |
+          file web-file-mgr.elf
+          ls -l web-file-mgr.elf
+          sha256sum web-file-mgr.elf | tee web-file-mgr.elf.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-file-mgr-elf
+          path: |
+            web-file-mgr.elf
+            web-file-mgr.elf.sha256
+          if-no-files-found: error
+
+  linux-selftest:
+    name: Linux build + self-test (real backend code)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake autoconf automake libtool pkg-config \
+            python3 libmicrohttpd-dev
+
+      - name: Build the Linux version
+        run: make linux
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Self-test on a temporary folder
+        run: |
+          ./web-file-mgr-linux > server.log 2>&1 &
+          for i in $(seq 1 50); do curl -sf http://127.0.0.1:8888/api/space >/dev/null && break; sleep 0.2; done
+          mkdir -p /tmp/wfm-base
+          node tools/wfm-selftest.mjs 127.0.0.1:8888 --base /tmp/wfm-base --big-mb 512 | tee selftest.txt
+
+      - name: Server log
+        if: always()
+        run: tail -n 200 server.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-selftest
+          path: |
+            selftest.txt
+            server.log

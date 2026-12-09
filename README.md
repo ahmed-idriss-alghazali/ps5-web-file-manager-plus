@@ -46,6 +46,26 @@ PS5 web file manager payload. It runs an HTTP UI starting at port `8888`, regist
 - Launch payload files ending with `.elf` by sending them to the ELF loader at `localhost:9021` after confirmation.
 - Toggle the PS5 browser between fullscreen and its ordinary layout from the top-right button. The browser reopens the current folder.
 
+### New in v1.17
+
+- **Redesigned interface**: a clickable breadcrumb path, one **New** menu (folder, text file, upload files or folder), an inline search box, and selection actions (Copy, Move, Rename, Download, Tools, Delete) that appear only while items are selected, next to an "N selected" chip. Icons are a new SVG set: colour-coded file types and matching line icons. Folders slide in when opened, dialogs and menus animate, and progress bars glide between updates. The layout scales up for the PS5 TV browser and condenses on phones. Motion is reduced when the system asks for it.
+
+- **Search** the current folder and all subfolders by name (`*` and `?` wildcards). Results show their folder and work with copy, move, delete, download and the tools below. Searches stop after 500 results or 25 seconds.
+- **Grid view** (View menu) with thumbnails for images, PKG icons, and cover art for game dump folders read from `sce_sys/icon0.png`.
+- **Keyboard shortcuts** in desktop and phone browsers: arrows, Enter, Space, Ctrl+A, Ctrl+C/X/V, Delete, F2, Backspace, `/` or Ctrl+F to search, `G` for grid view, `Q` for the queue, `?` for the full list. Arrow, Enter, Space and Backspace keys are left to the controller in the PS5 browser.
+- **Folder sizes in the Size column**: folders on local and USB storage are measured automatically after each listing, one at a time. Each quick count stops after 3 seconds and then shows a lower bound such as `≥ 41.2 GB`; click ↻ to count everything. On `/` and remote shares, click **Calculate** in the Size column. Sorting by size includes folders.
+- **Folder size** (Tools menu): exact total size, file count and folder count of the selection.
+- **File-type icons** for folders, text, code, PDF, spreadsheets, documents, images, video, audio, archives, disk images, fonts, PKG and ELF files.
+- **Checksums** (Tools menu): MD5 or SHA-256 of selected files or whole folders as a background task with progress. The result window can compare against a pasted hash and save an `md5sum`/`sha256sum`-compatible `.md5`/`.sha256` file next to the selection.
+- **Compress** (Tools menu) the selection to `.zip` or `.tar` on the PS5. Entries are stored without compression so large game data packs at disk speed. ZIP64 and PAX headers are used automatically for files over 4 GiB/8 GiB and long names.
+- **Background transfers**: progress appears in a panel in the corner instead of covering the page. Click its header to shrink it to a slim progress bar. Keep browsing and working while tasks run; up to 3 run at once, and the folder on screen refreshes when they finish.
+- **Task queue**: turn on queue mode in the Queue window, then copy, move, delete, extract, change permissions, checksum or compress as usual. Each task is added to the queue instead of starting. Reorder or remove entries and start the queue. Queued copies and moves check their targets again when they start. "Stop queue after this task" appears under the running task.
+- **Finish notifications**: the PS5 shows a system notification when a task started from another device ends, when any task runs longer than a minute, when an upload ends, and when the queue finishes. Browsers show a toast, play a short chime and flash the tab title. Desktop notifications are used when the page is served over HTTPS or localhost.
+- **Shared clipboard** (top bar): a text box shared by every browser connected to the PS5. Type a URL, password or path on your phone and use it on the PS5, or open it as a folder. It is kept in memory only (64 KiB maximum) and a dot marks new text.
+- **Video and audio preview** for `.mp4`, `.m4v`, `.webm`, `.mkv`, `.mov`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav` and `.flac`, with seeking. Format support depends on the browser.
+- **Two-pane mode** (View menu, screens wider than 800px): a second folder list beside the main one with "Copy selected here", "Move selected here" and "Swap panes", for example USB on one side and internal storage on the other.
+- **Arabic UI** with right-to-left layout, and a language picker in the status bar (Auto, English, 中文, العربية).
+
 ## Build
 
 It depends on PS5 payload SDK first: [ps5-payload-dev/sdk](https://github.com/ps5-payload-dev/sdk#quick-start)
@@ -128,9 +148,33 @@ In **Manage Paths → Add Path**, enter a directory URL:
 - SMB paths include a share name; `smb://server/` can list shares if the server allows it.
 - Percent-encode special characters in usernames/passwords: `@` → `%40`, `:` → `%3A`, `%` → `%25`.
 
+### Self-test on a PS5
+
+`tools/wfm-selftest.mjs` exercises every web API against a running payload from a PC on the same network (Node.js 18 or newer, no packages). It works only inside a new folder, `<base>/wfm-selftest-<time>`, and deletes it at the end.
+
+```sh
+node tools/wfm-selftest.mjs 192.168.1.50                      # internal storage (/data)
+node tools/wfm-selftest.mjs 192.168.1.50 --base /mnt/usb0     # a USB drive
+node tools/wfm-selftest.mjs 192.168.1.50 --big-mb 512 --keep  # longer tasks; keep the folder
+```
+
+It checks:
+
+- the web page, icons and translations;
+- uploads, including Unicode names, path escapes and overwrites;
+- byte ranges and the text editor's version checks;
+- rename, copy, move, permissions and delete;
+- search, folder sizes and MD5/SHA-256 results;
+- ZIP and TAR archives, unpacked and compared byte for byte;
+- downloads and the shared clipboard;
+- parallel tasks, waiting on shared files, cancel, and the queue order;
+- error handling.
+
+It prints PASS, FAIL or WARN for each check; WARN means a timing check was inconclusive, so raise `--big-mb`. It ends with a checklist of what needs a person: PKG install, ELF launch, extraction, network shares, NTFS, notifications and the PS5 browser UI. Close the file manager in other browsers while it runs.
+
 ## Notes
 
-- Copy, move, delete, upload, and download run as single background tasks. While one task is running, other file operations are rejected.
+- Copy, move, delete, extract, permission changes, checksum and compress run as background tasks. Up to 3 tasks started directly run at the same time; more wait for a free slot and start by themselves. Queue mode runs its tasks one after another, which is usually fastest when everything is on the same drive, while parallel tasks help when the source and target drives differ. A task cannot start, and rename, new folder, text saves and uploads are refused, while another running task reads or writes the same files or folders. Browsing, previews, search and downloads stay available during tasks. One upload and one download batch run at a time.
 - Delete is recursive and permanent. There is no recycle bin.
 - Copy/move tasks can be canceled. A partially copied single file is removed, but partially copied folders are left in place to avoid deleting existing files when merging into an existing target folder.
 - Upload tasks can be canceled. A partially uploaded temporary file is removed when possible.
